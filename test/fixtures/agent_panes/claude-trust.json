@@ -1,0 +1,38 @@
+{
+  "agent": "claude",
+  "output": "\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n Accessing workspace:\n\n /Users/dev/projects/demo/proj-\n claude\n\n Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project,\n or work from your team). If not, take a moment to review what's in this folder first.\n\n Claude Code'll be able to read, edit, and execute files here.\n\n Security guide\n\n ❯ No, exit\n   Yes, I trust this folder\n\n Enter to confirm · Esc to cancel\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n",
+  "prompt": {
+    "id": "62a127aa97a277d4",
+    "form_id": "cc2c3598c21d6963",
+    "kind": "trust",
+    "agent": "claude",
+    "title": "Trust this folder?",
+    "notes": [
+      "claude",
+      "Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project,",
+      "or work from your team). If not, take a moment to review what's in this folder first.",
+      "Claude Code'll be able to read, edit, and execute files here."
+    ],
+    "detail": "/Users/dev/projects/demo/proj-claude",
+    "detail_kind": "text",
+    "multi": false,
+    "options": [
+      {
+        "index": 0,
+        "label": "No, exit",
+        "role": "deny"
+      },
+      {
+        "index": 1,
+        "label": "Yes, I trust this folder",
+        "role": "allow"
+      }
+    ],
+    "selected": 0,
+    "can_cancel": true,
+    "hint": "Enter to confirm · Esc to cancel"
+  },
+  "activity": {
+    "working": false
+  }
+}

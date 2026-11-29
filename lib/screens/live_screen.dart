@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
+import '../models/agent_prompt.dart';
 import '../models/companion_models.dart';
 import '../services/interactive_prompt_parser.dart';
 import '../state/app_controller.dart';
 import '../theme/agent_icons.dart';
 import '../theme/slate_theme.dart';
 import '../theme/slate_tokens.dart';
+import '../widgets/agent_prompt_card.dart';
 import '../widgets/host_switcher_sheet.dart';
 import '../widgets/slate_widgets.dart';
 import '../widgets/spawn_agent_sheet.dart';
@@ -55,9 +57,35 @@ class _LiveScreenState extends State<LiveScreen> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    // Slash commands are offered while one is being typed.
+    _promptCtrl.addListener(_onComposerChanged);
+  }
+
+  String _lastComposer = '';
+  void _onComposerChanged() {
+    final t = _promptCtrl.text;
+    final wasSlash = _lastComposer.startsWith('/');
+    _lastComposer = t;
+    if (wasSlash || t.startsWith('/')) setState(() {});
+  }
+
+  @override
   void dispose() {
+    _promptCtrl.removeListener(_onComposerChanged);
     _promptCtrl.dispose();
     super.dispose();
+  }
+
+  void _sendSlash(CompanionPane pane, String cmd) {
+    _promptCtrl.clear();
+    widget.controller.sendTerminalInput(
+      pane.id,
+      cmd,
+      enter: true,
+      toastLabel: 'Sent $cmd',
+    );
   }
 
   void _sendPrompt(CompanionPane pane) {
@@ -194,14 +222,17 @@ class _LiveScreenState extends State<LiveScreen> {
       );
     }
 
-    final interactivePrompt = _promptFor(pane.output);
+    // The desktop reads the agent's question (0.3.35+); an older one leaves it to this phone.
+    final agentPrompt = pane.prompt;
+    final interactivePrompt = agentPrompt == null ? _promptFor(pane.output) : null;
+    final slash = slashSuggestions(pane.agent, _promptCtrl.text);
     final keysVisible = _showQuickKeys;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final dotColor = hostOnline
         ? c.done
         : (hostReconnecting ? c.input : c.failed);
     final subBarBottomColor =
-        (pane.status == 'needs_input' || interactivePrompt != null)
+        (pane.status == 'needs_input' || interactivePrompt != null || agentPrompt != null)
             ? c.input.withValues(alpha: 0.34)
             : pane.rateLimit != null
                 ? c.limited.withValues(alpha: 0.34)
@@ -492,6 +523,16 @@ class _LiveScreenState extends State<LiveScreen> {
           ),
         ),
 
+        // ── What the agent is doing: working, its mode (tap: next mode) and model ──
+        if (pane.activity != null)
+          AgentActivityStrip(
+            activity: pane.activity!,
+            onCycleMode: (pane.agent == 'claude' || pane.agent == 'antigravity')
+                ? () => ctrl.sendTerminalInput(pane.id, '\x1B[Z',
+                    enter: false, toastLabel: 'Next mode')
+                : null,
+          ),
+
         // ── Edge-to-Edge Polished Raw Terminal Canvas ──
         Expanded(
           child: ColoredBox(
@@ -525,8 +566,18 @@ class _LiveScreenState extends State<LiveScreen> {
                 snap,
                 pane,
                 interactivePrompt: interactivePrompt,
+                agentPrompt: agentPrompt,
                 keyboardOpen: keyboardOpen,
               ),
+
+              // The agent's slash commands while one is typed.
+              if (slash.isNotEmpty) ...[
+                SlashCommandBar(
+                  commands: slash,
+                  onPick: (cmd) => _sendSlash(pane, cmd),
+                ),
+                const SizedBox(height: 8),
+              ],
 
               // Compact Switch account chips when running with profile support
               if (!keyboardOpen &&
@@ -729,6 +780,7 @@ class _LiveScreenState extends State<LiveScreen> {
     CompanionSnapshot snap,
     CompanionPane pane, {
     InteractivePrompt? interactivePrompt,
+    AgentPrompt? agentPrompt,
     bool keyboardOpen = false,
   }) {
     if (pane.rateLimit != null) {
@@ -782,6 +834,29 @@ class _LiveScreenState extends State<LiveScreen> {
             ],
           ),
         ],
+        const SizedBox(height: 8),
+      ];
+    }
+
+    if (agentPrompt != null) {
+      final height = MediaQuery.sizeOf(context).height;
+      return [
+        AgentPromptCard(
+          key: ValueKey('prompt-${pane.id}'),
+          prompt: agentPrompt,
+          agentLabel: pane.label,
+          answering: ctrl.isAnswering(pane.id, agentPrompt.id),
+          compact: keyboardOpen,
+          maxHeight: height * (keyboardOpen ? 0.34 : 0.56),
+          onAnswer: (a) => ctrl.answerPrompt(
+            pane.id,
+            agentPrompt,
+            option: a.option,
+            text: a.text,
+            checked: a.checked,
+            cancel: a.cancel,
+          ),
+        ),
         const SizedBox(height: 8),
       ];
     }

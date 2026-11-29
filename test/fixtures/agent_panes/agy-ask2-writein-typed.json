@@ -1,0 +1,42 @@
+{
+  "agent": "antigravity",
+  "output": "> Create a file named hello.py containing exactly: print('hi')\n\n○ Thought for 6.0s (Request specifies creating `hello.py` containing literally `print('hi')`. Ambiguity surrounds the pre...)\n● Edited 1 file (hello.py) (ctrl+o to expand)\n\n  Created hello.py containing:\n\n    print('hi')\n\n────────────────────────────────────────────────────────────\n> Use your ask_question tool once with two questions: first Which size? options Small, Large. second Which extras? allowing\n  multiple selections, options Cheese, Ham, Olives.\n\n▸ Thought for 5s, 286 tokens\n  Target function requires structuring multiple questions with specific constraints. First query demands single-select siz...\n\n? Which size?\n? Which extras?\n\nQuestion\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\nQuestion 1/2: Which size?\n\n  1. Small\n  2. Large\n> 3. Write-in...\n\n  Your answer:\n  Medium\n\n\n\n  enter Submit · esc Back\nesc to cancel                                                                                     auto · Gemini 4 Neon · xhigh",
+  "prompt": {
+    "id": "2197403bbc97d3a2",
+    "form_id": "afa48e6a9175bfa2",
+    "kind": "question",
+    "agent": "antigravity",
+    "title": "Which size?",
+    "step": {
+      "index": 0,
+      "total": 2
+    },
+    "multi": false,
+    "options": [
+      {
+        "index": 0,
+        "label": "Small",
+        "role": "neutral"
+      },
+      {
+        "index": 1,
+        "label": "Large",
+        "role": "neutral"
+      },
+      {
+        "index": 2,
+        "label": "Write-in",
+        "role": "text"
+      }
+    ],
+    "selected": 2,
+    "input": "Medium",
+    "can_cancel": true,
+    "hint": "enter Submit · esc Back"
+  },
+  "activity": {
+    "working": true,
+    "mode": "auto",
+    "model": "Gemini 4 Neon · xhigh"
+  }
+}

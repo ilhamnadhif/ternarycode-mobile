@@ -1,0 +1,10 @@
+{
+  "agent": "antigravity",
+  "output": "dev@macbook proj-agy % agy\n\n      ▄▀▀▄\n     ▀▀▀▀▀▀\n    ▀▀▀▀▀▀▀▀\n   ▄▀▀    ▀▀▄\n  ▄▀▀      ▀▀▄\n\n  Antigravity CLI 1.5.20\n  user@example.com (Google AI Pro)\n  Gemini 4 Neon (XHigh)\n  /Users/dev/projects/demo/proj-\n\n\n ┃ Auto is now the default agent mode\n ┃ Press Shift+Tab to switch agent modes, or change Agent Mode in /config.\n ┃ esc to dismiss\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n? for shortcuts                                                                                   auto · Gemini 4 Neon · xhigh\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n",
+  "prompt": null,
+  "activity": {
+    "working": false,
+    "mode": "auto",
+    "model": "Gemini 4 Neon · xhigh"
+  }
+}

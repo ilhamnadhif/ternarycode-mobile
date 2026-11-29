@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../state/app_controller.dart';
+import '../widgets/agent_prompt_card.dart';
 import '../theme/agent_icons.dart';
 import '../theme/slate_theme.dart';
 import '../theme/slate_tokens.dart';
@@ -88,6 +89,35 @@ class InboxDetailScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 16),
 
+                  // What the agent asks, as its card (answered right here).
+                  if (pane.prompt != null && pane.rateLimit == null) ...[
+                    AgentPromptCard(
+                      key: ValueKey('detail-prompt-${pane.id}'),
+                      prompt: pane.prompt!,
+                      agentLabel: pane.label,
+                      answering: controller.isAnswering(pane.id, pane.prompt!.id),
+                      maxHeight: MediaQuery.sizeOf(context).height * 0.6,
+                      onAnswer: (a) => controller.answerPrompt(
+                        pane.id,
+                        pane.prompt!,
+                        option: a.option,
+                        text: a.text,
+                        checked: a.checked,
+                        cancel: a.cancel,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SlateButton(
+                      label: 'Open in Live',
+                      variant: SlateButtonVariant.raised,
+                      expanded: true,
+                      height: 38,
+                      onPressed: () {
+                        controller.focusPane(pane.id);
+                        Navigator.of(context).pop();
+                      },
+                    ),
+                  ] else ...[
                   Text(
                     pane.rateLimit != null
                         ? '${pane.rateLimit!.fromProfile} hit its usage limit'
@@ -249,6 +279,7 @@ class InboxDetailScreen extends StatelessWidget {
                         Navigator.of(context).pop();
                       },
                     ),
+                  ],
 
                   const SizedBox(height: 16),
                   Row(

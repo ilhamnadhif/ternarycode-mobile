@@ -1,0 +1,10 @@
+{
+  "agent": "antigravity",
+  "output": "\n      ▄▀▀▄\n     ▀▀▀▀▀▀\n    ▀▀▀▀▀▀▀▀\n   ▄▀▀    ▀▀▄\n  ▄▀▀      ▀▀▄\n\n  Antigravity CLI 1.5.20\n  user@example.com (Google AI Pro)\n  Gemini 4 Neon (XHigh)\n  /Users/dev/projects/demo/proj-\n\n────────────────────────────────────────────────────────────\n> Run this exact shell command using your command tool: curl -sI https://example.com\n\n○ Thought for 5.1s (Request explicitly mandates a direct shell execution targeting an external address. System guidelines...)\n● Ran (curl -sI https://example.com) (ctrl+o to expand)\n\n────────────────────────────────────────────────────────────\n> Use your ask_question tool now to ask me: Which color do you like? with options Red, Green, Blue.\n\n▸ Thought for 3s, 194 tokens\n  Request explicitly specifies querying color preferences with designated options. Formulating the structured prompt param...\n\n? Which color do you like?\n> Green\n\n  Got it — you chose Green.\n\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n> /model\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n> /model  Set a model, or run a single prompt on another model\n\n  ↑/↓ Navigate · enter Select · tab Complete\nesc to cancel                                                                             accept-edits · Gemini 4 Neon · xhigh\n\n",
+  "prompt": null,
+  "activity": {
+    "working": true,
+    "mode": "accept-edits",
+    "model": "Gemini 4 Neon · xhigh"
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "agent": "claude",
+  "output": "  Did not run 1 call\n  ⎿  $ touch made_by_bash.txt\n  ⎿  Interrupted · What should Claude do instead?\n\n❯ Create a file named hello.py containing exactly: print('hi')\n\n  Read 1 file\n\n⏺ Write(hello.py)\n  ⎿  Added 1 line, removed 1 line\n      1 -print(\"hi\")\n      1 +print('hi')\n\n⏺ hello.py now contains print('hi'). It already existed with print(\"hi\"), so the only change is double quotes to single\n  quotes. I kept the trailing newline at the end of the file.\n\n✻ Churned for 7s · done 11:10 AM\n\n❯ Change hello.py so it prints hello instead of hi.\n\n⏺ Update(hello.py)\n\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n Edit file\n hello.py\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n 1 -print('hi')\n 1 +print('hello')\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to make this edit to hello.py?\n ❯ 1. Yes\n   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)\n   3. No\n\n Esc to cancel · Tab to amend",
+  "prompt": {
+    "id": "1c2758b6c3256e87",
+    "form_id": "31263f57391c8922",
+    "kind": "permission",
+    "agent": "claude",
+    "title": "Edit file",
+    "question": "Do you want to make this edit to hello.py?",
+    "notes": [
+      "hello.py"
+    ],
+    "detail": "1 -print('hi')\n1 +print('hello')",
+    "detail_kind": "diff",
+    "multi": false,
+    "options": [
+      {
+        "index": 0,
+        "label": "Yes",
+        "role": "allow"
+      },
+      {
+        "index": 1,
+        "label": "Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+        "role": "allow_always"
+      },
+      {
+        "index": 2,
+        "label": "No",
+        "role": "deny"
+      }
+    ],
+    "selected": 0,
+    "can_cancel": true,
+    "hint": "Esc to cancel · Tab to amend"
+  },
+  "activity": {
+    "working": false
+  }
+}

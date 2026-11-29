@@ -1,0 +1,10 @@
+{
+  "agent": "antigravity",
+  "output": "  ▄▀▀      ▀▀▄\n\n  Antigravity CLI 1.5.20\n  user@example.com (Google AI Pro)\n  Gemini 4 Neon (XHigh)\n  /Users/dev/projects/demo/proj-\n\n────────────────────────────────────────────────────────────\n> Create a file named hello.py containing exactly: print('hi')\n\n○ Thought for 6.0s (Request specifies creating `hello.py` containing literally `print('hi')`. Ambiguity surrounds the pre...)\n● Edited 1 file (hello.py) (ctrl+o to expand)\n\n  Created hello.py containing:\n\n    print('hi')\n\n────────────────────────────────────────────────────────────\n> Use your ask_question tool once with two questions: first Which size? options Small, Large. second Which extras? allowing\n  multiple selections, options Cheese, Ham, Olives.\n\n▸ Thought for 5s, 286 tokens\n  Target function requires structuring multiple questions with specific constraints. First query demands single-select siz...\n\n? Which size?\n> Medium\n? Which extras?\n> Cheese, Olives\n\n  Got it—your selections:\n\n  • Size: Medium\n  • Extras: Cheese, Olives\n\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n>\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n? for shortcuts                                                                                   auto · Gemini 4 Neon · xhigh",
+  "prompt": null,
+  "activity": {
+    "working": false,
+    "mode": "auto",
+    "model": "Gemini 4 Neon · xhigh"
+  }
+}

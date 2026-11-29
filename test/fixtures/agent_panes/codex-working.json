@@ -1,0 +1,11 @@
+{
+  "agent": "codex",
+  "output": "\n  >_ OpenAI Codex (v0.172.0)\n     /Users/dev/projects/…/cap/proj-codex\n\n\n› Run this exact shell command and nothing else: touch made_by_codex.txt\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n• Working (2s • esc to interrupt)\n\n\n› Ask Codex to do anything\n\n  GPT-6-Luna low · /Users/dev/projects/\n  projects/demo/proj-codex · Run this exact shell command and nothing else: touch made_b…\n  ← for agents · ? for shortcuts",
+  "prompt": null,
+  "activity": {
+    "working": true,
+    "label": "Working",
+    "detail": "2s",
+    "model": "GPT-6-Luna low"
+  }
+}

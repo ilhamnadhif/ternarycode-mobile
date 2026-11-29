@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ternarycode_mobile/models/agent_prompt.dart';
 import 'package:ternarycode_mobile/models/host_models.dart';
 import 'package:ternarycode_mobile/services/companion_api.dart';
 import 'package:ternarycode_mobile/services/notification_service.dart';
@@ -189,6 +190,18 @@ void main() {
         req.response.add(utf8.encode('data: ${jsonEncode(currentSnapshot)}\n\n'));
         await req.response.flush();
         sseSinks.add(req.response);
+        return;
+      }
+
+      if (req.method == 'POST' && path.endsWith('/answer')) {
+        final body = jsonDecode(bodyStr) as Map<String, dynamic>;
+        receivedActions.add({'path': path, 'body': body, 'ts': DateTime.now().millisecondsSinceEpoch});
+        final gone = body['prompt_id'] == 'gone';
+        req.response
+          ..statusCode = gone ? 409 : 200
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode(gone ? {'error': 'the question changed'} : {'ok': true}));
+        await req.response.close();
         return;
       }
 
@@ -693,6 +706,85 @@ Enter to confirm · Esc to cancel
     await Future<void>.delayed(const Duration(milliseconds: 150));
     expect(ctrl.phase, ConnectionPhase.revoked);
 
+    ctrl.dispose();
+  });
+
+  test('agent questions from the desktop: one notification each, answer payloads, stale answers', () async {
+    final notifications = NoopNotificationService();
+    final ctrl = AppController(
+      api: CompanionApi(),
+      storage: InMemoryStorageService(),
+      notifications: notifications,
+    );
+    await ctrl.init();
+    expect(await ctrl.pairHost(rawUrl: baseUrl, code: expectedPairCode, deviceName: 'Pixel'), isNull);
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    final basePane = (currentSnapshot['panes'] as List).first as Map<String, dynamic>;
+
+    Map<String, dynamic> withPrompt(Map<String, dynamic>? prompt) {
+      final snap = Map<String, dynamic>.from(currentSnapshot);
+      snap['panes'] = [
+        {...basePane, 'status': 'running', 'message': null, 'agent': 'claude', 'prompt': prompt}
+      ];
+      return snap;
+    }
+
+    Map<String, dynamic> question(String id, int step, {String kind = 'question'}) => {
+          'id': id,
+          'form_id': '$id-form',
+          'kind': kind,
+          'agent': 'claude',
+          'title': 'Which color?',
+          'step': {'index': step, 'total': 2, 'labels': ['Color', 'Toppings'], 'answered': [step > 0, false]},
+          'multi': false,
+          'options': [
+            {'index': 0, 'label': 'Red', 'role': 'neutral'},
+            {'index': 1, 'label': 'Green', 'role': 'neutral'},
+          ],
+          'selected': 0,
+          'can_cancel': true,
+        };
+    int asked() => notifications.sentAlerts.where((a) => a.startsWith('approve:1:')).length;
+    final before = asked();
+
+    // The agent starts asking: one notification. The next step of the same question: none.
+    pushSse(withPrompt(question('q1', 0)));
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(ctrl.snapshot.panes.first.prompt?.id, 'q1');
+    expect(asked(), before + 1);
+    pushSse(withPrompt(question('q2', 1)));
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(asked(), before + 1);
+    // Done, then a new question later: notified again.
+    pushSse(withPrompt(null));
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    pushSse(withPrompt(question('q3', 0, kind: 'permission')));
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(asked(), before + 2);
+
+    // Answers go as the desktop takes them (no empty keys).
+    receivedActions.clear();
+    final q3 = ctrl.snapshot.panes.first.prompt!;
+    expect(await ctrl.answerPrompt(1, q3, option: 1), isTrue);
+    expect(receivedActions.last['path'], '/api/pane/1/answer');
+    expect(receivedActions.last['body'], {'prompt_id': 'q3', 'option': 1});
+    expect(ctrl.isAnswering(1, 'q3'), isTrue);
+    await ctrl.answerPrompt(1, q3, option: 0, text: 'use pnpm');
+    expect(receivedActions.last['body'], {'prompt_id': 'q3', 'option': 0, 'text': 'use pnpm'});
+    await ctrl.answerPrompt(1, q3, checked: [0, 1]);
+    expect(receivedActions.last['body'], {'prompt_id': 'q3', 'checked': [0, 1]});
+    await ctrl.answerPrompt(1, q3, cancel: true);
+    expect(receivedActions.last['body'], {'prompt_id': 'q3', 'cancel': true});
+    // The desktop shows something else: the answer is through.
+    pushSse(withPrompt(null));
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(ctrl.isAnswering(1, 'q3'), isFalse);
+
+    // A question the phone held from before is refused by the desktop.
+    final stale = AgentPrompt.fromJson(question('gone', 0));
+    expect(await ctrl.answerPrompt(1, stale, option: 0), isFalse);
+    expect(ctrl.toastMessage, contains('changed'));
+    expect(ctrl.isAnswering(1, 'gone'), isFalse);
     ctrl.dispose();
   });
 }

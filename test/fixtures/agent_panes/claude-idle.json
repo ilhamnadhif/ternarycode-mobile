@@ -1,0 +1,10 @@
+{
+  "agent": "claude",
+  "output": "\n ▐▛███▛█   Claude Code v2.1.332\n▝▜██████▀  Opus 5.5 with xhigh effort · Claude Ultra\n ▝▝   ▝▝   /…/Users/dev/projects/demo/proj-claude\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯ Try \"create a util logging.py that…\"\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  ⏵⏵ auto mode on (shift+tab to cycle) · ← 1 agent",
+  "prompt": null,
+  "activity": {
+    "working": false,
+    "mode": "auto mode",
+    "model": "Opus 5.5 with xhigh effort"
+  }
+}

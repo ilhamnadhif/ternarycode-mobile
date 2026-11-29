@@ -1,0 +1,58 @@
+{
+  "agent": "claude",
+  "output": "     │                                                                                                                     │\n     │ Context                                                                                                             │\n     │                                                                                                                     │\n     │ Add a small script, greet.py, that prints a greeting. When asked which name to use (Ana or Budi), the user chose a  │\n     │ different one: Citra.                                                                                               │\n     │                                                                                                                     │\n     │ The project root holds only hello.py (print('hi')) and notes.txt. There are no helpers to reuse, and greet.py will  │\n     │ follow the same one-line style as hello.py.                                                                         │\n     │                                                                                                                     │\n     │ Change                                                                                                              │\n     │                                                                                                                     │\n     │ Create greet.py in the project root with:                                                                           │\n     │                                                                                                                     │\n     │ print('Hello Citra')                                                                                                │\n     │                                                                                                                     │\n     │ No other files change. hello.py and notes.txt stay as they are.                                                     │\n     │                                                                                                                     │\n     │ Verification                                                                                                        │\n     │                                                                                                                     │\n     │ Run python3 greet.py and check that the output is exactly Hello Citra.                                              │\n     ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Select model\n  Your pick is the default for new sessions. For other models, use --model.\n\n    1.  Default (recommended)  Opus 5.5 · Best for everyday, complex tasks\n  ❯ 2.  Opus 5.5 ✔             For complex work and everyday tasks\n    3.  Fable 5.2              For your toughest challenges\n    4.  Sonnet 5.5             Most efficient for simpler tasks\n    5.  Haiku 5.5              Fastest for quick answers\n    ▸   More models\n\n  ◉ xHigh effort ←/→ to adjust\n\n  s to use this session only · Enter to save · Esc to cancel",
+  "prompt": {
+    "id": "db19ebd62157a3bf",
+    "form_id": "fb04452b925c7b29",
+    "kind": "select",
+    "agent": "claude",
+    "title": "Select model",
+    "notes": [
+      "Your pick is the default for new sessions. For other models, use --model."
+    ],
+    "multi": false,
+    "options": [
+      {
+        "index": 0,
+        "label": "Default (recommended)",
+        "description": "Opus 5.5 · Best for everyday, complex tasks",
+        "role": "neutral"
+      },
+      {
+        "index": 1,
+        "label": "Opus 5.5 ✔",
+        "description": "For complex work and everyday tasks",
+        "role": "neutral"
+      },
+      {
+        "index": 2,
+        "label": "Fable 5.2",
+        "description": "For your toughest challenges",
+        "role": "neutral"
+      },
+      {
+        "index": 3,
+        "label": "Sonnet 5.5",
+        "description": "Most efficient for simpler tasks",
+        "role": "neutral"
+      },
+      {
+        "index": 4,
+        "label": "Haiku 5.5",
+        "description": "Fastest for quick answers",
+        "role": "neutral"
+      },
+      {
+        "index": 5,
+        "label": "More models",
+        "role": "neutral"
+      }
+    ],
+    "selected": 1,
+    "can_cancel": true,
+    "hint": "s to use this session only · Enter to save · Esc to cancel"
+  },
+  "activity": {
+    "working": false
+  }
+}

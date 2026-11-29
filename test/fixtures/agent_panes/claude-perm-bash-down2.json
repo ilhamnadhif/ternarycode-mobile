@@ -1,0 +1,47 @@
+{
+  "agent": "claude",
+  "output": "\n ▐▛███▛█   Claude Code v2.1.332\n▝▜██████▀  Opus 5.5 with xhigh effort · Claude Ultra\n ▝▝   ▝▝   /…/Users/dev/projects/demo/proj-claude\n\n\n❯ Run this exact bash command and nothing else: touch made_by_bash.txt\n\n  Creating empty file made_by_bash.txt\n  ⎿  $ touch made_by_bash.txt\n\n\n\n\n\n\n\n\n\n\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n Bash command\n Tip: auto mode handles these prompts for you — choose \"switch to auto mode\" below\n Create empty file made_by_bash.txt\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n touch made_by_bash.txt\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to proceed?\n   1. Yes\n   2. Yes, and always allow access to /Users/dev/projects/demo/proj-claude-with-a-rather-long-folder-name-that-wrac59-47d5-8\n      ps-the-line/proj-claude from this project\n ❯ 3. Yes, and switch to auto mode · auto mode handles these prompts for you\n   4. No\n\n Esc to cancel",
+  "prompt": {
+    "id": "0e4be6ab567daca7",
+    "form_id": "df71a93e60a03972",
+    "kind": "permission",
+    "agent": "claude",
+    "title": "Bash command",
+    "question": "Do you want to proceed?",
+    "notes": [
+      "Create empty file made_by_bash.txt"
+    ],
+    "detail": "touch made_by_bash.txt",
+    "detail_kind": "command",
+    "multi": false,
+    "options": [
+      {
+        "index": 0,
+        "label": "Yes",
+        "role": "allow"
+      },
+      {
+        "index": 1,
+        "label": "Yes, and always allow access to /Users/dev/projects/demo/proj-claude-with-a-rather-long-folder-name-that-wrac59-47d5-8 ps-the-line/proj-claude from this project",
+        "role": "allow_always"
+      },
+      {
+        "index": 2,
+        "label": "Yes, and switch to auto mode · auto mode handles these prompts for you",
+        "role": "allow_always"
+      },
+      {
+        "index": 3,
+        "label": "No",
+        "role": "deny"
+      }
+    ],
+    "selected": 2,
+    "can_cancel": true,
+    "hint": "Esc to cancel"
+  },
+  "activity": {
+    "working": false,
+    "model": "Opus 5.5 with xhigh effort"
+  }
+}

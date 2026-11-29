@@ -1,0 +1,69 @@
+{
+  "agent": "antigravity",
+  "output": "● Ran (curl -sI https://example.com) (ctrl+o to expand)\n\n────────────────────────────────────────────────────────────\n> Use your ask_question tool now to ask me: Which color do you like? with options Red, Green, Blue.\n\n▸ Thought for 3s, 194 tokens\n  Request explicitly specifies querying color preferences with designated options. Formulating the structured prompt param...\n\n? Which color do you like?\n> Green\n\n  Got it — you chose Green.\n\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n>\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\nSwitch Model\n\n  Search:\n          ────────────────────\n\n> Gemini 4 Neon         (current)\n  Gemini 4 Carbon\n  Gemini 4 Argon\n  Gemini 4 Hydrogen\n  Orchestrator\n  Gemini 3.8 Flash\n  Claude Opus 5.5\n  Claude Sonnet 5.5\n  GPT-OSS 120B (Medium)\n\n  Effort  ◂      ●━━━━━━━━━━●━━━━━━━━━━●━━━━━━━━━━◉      ▸\n                low      medium      high       xhigh\n            Extra-deep reasoning for demanding problems — slower than high\n\nKeyboard: ↑/↓ Navigate  ←/→ Effort  enter Select  esc Go Back\n\n                                                                                          accept-edits · Gemini 4 Neon · xhigh",
+  "prompt": {
+    "id": "43ba6905213b9ae1",
+    "form_id": "ee397d91a7900167",
+    "kind": "select",
+    "agent": "antigravity",
+    "title": "Switch Model",
+    "notes": [
+      "────────────────────"
+    ],
+    "multi": false,
+    "options": [
+      {
+        "index": 0,
+        "label": "Gemini 4 Neon",
+        "description": "(current)",
+        "role": "neutral"
+      },
+      {
+        "index": 1,
+        "label": "Gemini 4 Carbon",
+        "role": "neutral"
+      },
+      {
+        "index": 2,
+        "label": "Gemini 4 Argon",
+        "role": "neutral"
+      },
+      {
+        "index": 3,
+        "label": "Gemini 4 Hydrogen",
+        "role": "neutral"
+      },
+      {
+        "index": 4,
+        "label": "Orchestrator",
+        "role": "neutral"
+      },
+      {
+        "index": 5,
+        "label": "Gemini 3.8 Flash",
+        "role": "neutral"
+      },
+      {
+        "index": 6,
+        "label": "Claude Opus 5.5",
+        "role": "neutral"
+      },
+      {
+        "index": 7,
+        "label": "Claude Sonnet 5.5",
+        "role": "neutral"
+      },
+      {
+        "index": 8,
+        "label": "GPT-OSS 120B (Medium)",
+        "role": "neutral"
+      }
+    ],
+    "selected": 0,
+    "can_cancel": true,
+    "hint": "Keyboard: ↑/↓ Navigate ←/→ Effort enter Select esc Go Back"
+  },
+  "activity": {
+    "working": false
+  }
+}

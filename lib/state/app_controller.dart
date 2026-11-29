@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../models/agent_prompt.dart';
 import '../models/companion_models.dart';
 import '../models/demo_fixtures.dart';
 import '../models/host_models.dart';
@@ -163,6 +164,11 @@ class AppController extends ChangeNotifier {
 
   // Deduplication map: paneId -> last notified status signature
   final Map<int, String> _notifiedSignatures = {};
+
+  /// Answers sent for an agent's question, by pane: the question's id, until the desktop shows
+  /// something else (the card shows the answer as being sent).
+  final Map<int, String> _pendingAnswers = {};
+  final Map<int, Timer> _pendingAnswerTimers = {};
 
   // Auto-focus newly spawned/resumed pane when SSE delivers it
   int? _pendingSpawnProjectId;
@@ -748,6 +754,14 @@ class AppController extends ChangeNotifier {
     final snap = rawSnap.copyWith(panes: visiblePanes);
     _snapshot = snap;
 
+    // An answer is through once the pane asks something else (or nothing).
+    _pendingAnswers.removeWhere((paneId, promptId) {
+      final pane = snap.panes.where((p) => p.id == paneId).firstOrNull;
+      final through = pane == null || pane.prompt?.id != promptId;
+      if (through) _pendingAnswerTimers.remove(paneId)?.cancel();
+      return through;
+    });
+
     if (autoFocusId != null && snap.panes.any((p) => p.id == autoFocusId)) {
       _selectedPaneId = autoFocusId;
     }
@@ -781,14 +795,32 @@ class AppController extends ChangeNotifier {
 
     for (final pane in next.panes) {
       final sig =
-          '${pane.status}|${pane.rateLimit?.fromProfile ?? ''}|${pane.message ?? ''}';
+          '${pane.status}|${pane.rateLimit?.fromProfile ?? ''}|${pane.message ?? ''}|${pane.prompt?.id ?? ''}';
       if (_notifiedSignatures[pane.id] == sig) continue;
 
       final hadPrev = prev.panes.any((p) => p.id == pane.id);
       _notifiedSignatures[pane.id] = sig;
       if (!hadPrev) continue;
 
-      if (pane.status == 'needs_input' && _settings.notifInput) {
+      final asked = pane.prompt;
+      // Once when the agent starts asking (not again for each step of a question being
+      // answered, nor while an answer is being sent).
+      final askedBefore =
+          prev.panes.where((p) => p.id == pane.id).firstOrNull?.prompt != null;
+      if (asked != null) {
+        if (asked.kind != PromptKind.select &&
+            !askedBefore &&
+            !_pendingAnswers.containsKey(pane.id) &&
+            _settings.notifInput) {
+          // What is asked, read from the agent's screen ("Bash command · npm test").
+          _notifications.showApprovalAlert(
+            paneId: pane.id,
+            project: pane.projectName,
+            agent: pane.label,
+            command: asked.summary,
+          );
+        }
+      } else if (pane.status == 'needs_input' && _settings.notifInput) {
         _notifications.showApprovalAlert(
           paneId: pane.id,
           project: pane.projectName,
@@ -942,6 +974,91 @@ class AppController extends ChangeNotifier {
       _handleActionError(host.id, e);
     }
   }
+
+  /// Whether an answer to `promptId` was sent and the desktop still shows that question.
+  bool isAnswering(int paneId, String promptId) =>
+      _pendingAnswers[paneId] == promptId;
+
+  /// Answers the question the agent in `paneId` asks (desktop 0.3.35+): option `option` (with
+  /// `text` for a typed answer or a note after a No), the ticks of a list of several (`checked`),
+  /// or Esc (`cancel`). The desktop moves the cursor and types the keys; a question that
+  /// changed in the meantime is refused, and the card shows the current one. Returns whether
+  /// the answer was sent.
+  Future<bool> answerPrompt(
+    int paneId,
+    AgentPrompt prompt, {
+    int? option,
+    String? text,
+    List<int>? checked,
+    bool cancel = false,
+  }) async {
+    final chosen = option != null && option >= 0 && option < prompt.options.length
+        ? prompt.options[option]
+        : null;
+    final approving = !cancel &&
+        chosen != null &&
+        chosen.isAllow &&
+        (prompt.kind == PromptKind.permission || prompt.kind == PromptKind.plan);
+    if (approving && _settings.biometric) {
+      final ok = await _notifications
+          .authenticateBiometric('Confirm approval for agent command');
+      if (!ok) {
+        showToast('Approval cancelled');
+        return false;
+      }
+    }
+    _triggerHaptic(strong: approving);
+
+    if (isDemoMode) {
+      _handleDemoAnswer(paneId, prompt, chosen, text: text, checked: checked, cancel: cancel);
+      return true;
+    }
+
+    final host = activeHost;
+    if (host == null) return false;
+    final token = await _storage.readToken(host.id);
+    if (token == null) return false;
+
+    _pendingAnswers[paneId] = prompt.id;
+    notifyListeners();
+    try {
+      await _api.answerPrompt(
+        baseUrl: _effectiveBaseUrl(host),
+        token: token,
+        paneId: paneId,
+        promptId: prompt.id,
+        option: option,
+        text: text,
+        checked: checked,
+        cancel: cancel,
+      );
+      // Still the same question long after: say so, and let it be answered again.
+      _pendingAnswerTimers.remove(paneId)?.cancel();
+      _pendingAnswerTimers[paneId] = Timer(answerTimeout, () {
+        _pendingAnswerTimers.remove(paneId);
+        if (_disposed || _pendingAnswers[paneId] != prompt.id) return;
+        _pendingAnswers.remove(paneId);
+        showToast('The agent has not taken the answer yet — try again');
+        notifyListeners();
+      });
+      return true;
+    } on CompanionApiException catch (e) {
+      _pendingAnswers.remove(paneId);
+      if (e.statusCode == 409) {
+        showToast('That question changed — showing the current one');
+        notifyListeners();
+      } else if (e.statusCode == 404) {
+        showToast('Update TernaryCode on the computer to answer from the phone');
+        notifyListeners();
+      } else {
+        _handleActionError(host.id, e);
+      }
+      return false;
+    }
+  }
+
+  /// How long an answer may take to show on the desktop before the card frees its buttons.
+  Duration answerTimeout = const Duration(seconds: 12);
 
   /// Dismisses a stale rate-limit banner on `paneId` and clears profile cooldown
   /// on desktop when no other pane is still blocked on that profile.
@@ -1499,6 +1616,44 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  void _handleDemoAnswer(
+    int paneId,
+    AgentPrompt prompt,
+    PromptOption? chosen, {
+    String? text,
+    List<int>? checked,
+    bool cancel = false,
+  }) {
+    final panes = List<CompanionPane>.of(_snapshot.panes);
+    final idx = panes.indexWhere((p) => p.id == paneId);
+    if (idx == -1) return;
+    final pane = panes[idx];
+    final String said;
+    if (cancel) {
+      said = 'Cancelled (Esc)';
+    } else if (checked != null) {
+      final names = [
+        for (final o in prompt.options)
+          if (checked.contains(o.index)) o.label,
+      ];
+      said = 'Chose ${names.isEmpty ? 'nothing' : names.join(', ')}';
+    } else if (chosen?.role == OptionRole.text || (chosen?.role == OptionRole.deny && text != null)) {
+      said = chosen?.role == OptionRole.deny ? 'No · "$text"' : 'Answered "$text"';
+    } else {
+      said = chosen?.label ?? 'Answered';
+    }
+    final goesOn = !cancel && chosen?.role != OptionRole.deny;
+    panes[idx] = pane.copyWith(
+      clearPrompt: true,
+      status: goesOn ? 'running' : 'idle',
+      statusLabel: goesOn ? 'Running' : 'Idle',
+      output: '${pane.output}\n  ⎿  $said (from Android)',
+    );
+    _snapshot = _snapshot.copyWith(panes: panes);
+    showToast(said);
+    notifyListeners();
+  }
+
   void _handleDemoFailover(int paneId, String profileId) {
     final panes = List<CompanionPane>.of(_snapshot.panes);
     final idx = panes.indexWhere((p) => p.id == paneId);
@@ -1546,6 +1701,9 @@ class AppController extends ChangeNotifier {
     _cancelStream();
     _toastTimer?.cancel();
     _demoActionTimer?.cancel();
+    for (final t in _pendingAnswerTimers.values) {
+      t.cancel();
+    }
     _api.dispose();
     updater.dispose();
     super.dispose();

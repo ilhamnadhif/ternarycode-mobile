@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
+import '../models/agent_prompt.dart';
 import '../models/companion_models.dart';
 import '../state/app_controller.dart';
 import '../theme/agent_icons.dart';
@@ -74,10 +75,26 @@ class InboxScreen extends StatelessWidget {
                         pane: pane,
                         nextProfile: snap.healthyProfilesFor(pane).firstOrNull,
                         onTap: () => onOpenDetail(pane),
-                        onApprove: () =>
-                            controller.sendQuickAction(pane.id, 'approve'),
-                        onReject: () =>
-                            controller.sendQuickAction(pane.id, 'reject'),
+                        // The agent's question read by the desktop: its Yes and No lines.
+                        onApprove: () {
+                          final q = pane.prompt;
+                          final yes = q?.approveOption;
+                          if (q != null && yes != null) {
+                            controller.answerPrompt(pane.id, q, option: yes.index);
+                          } else {
+                            controller.sendQuickAction(pane.id, 'approve');
+                          }
+                        },
+                        onReject: () {
+                          final q = pane.prompt;
+                          if (q != null) {
+                            final no = q.denyOption;
+                            controller.answerPrompt(pane.id, q,
+                                option: no?.index, cancel: no == null);
+                          } else {
+                            controller.sendQuickAction(pane.id, 'reject');
+                          }
+                        },
                         onFailover: (profId) =>
                             controller.switchProfile(pane.id, profId),
                         onDismissLimit: () =>
@@ -174,12 +191,17 @@ class _UrgentInboxCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.slate;
-    final isAsk = pane.status == 'needs_input';
+    final prompt = pane.prompt;
+    final isAsk = pane.status == 'needs_input' || prompt != null;
     final isLimited = pane.rateLimit != null;
+    // A question with choices is answered on its card (Live); an approval right here.
+    final quick = prompt == null ||
+        ((prompt.kind == PromptKind.permission || prompt.kind == PromptKind.trust) &&
+            prompt.approveOption != null);
 
     final subtitle = isLimited
         ? '${pane.rateLimit!.fromProfile} hit 5h limit · resets in ${pane.rateLimit!.resetsInLabel}'
-        : (pane.message ?? pane.statusLabel);
+        : (prompt?.summary ?? pane.message ?? pane.statusLabel);
 
     return Material(
       color: Colors.transparent,
@@ -247,21 +269,31 @@ class _UrgentInboxCard extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(left: 34),
                   child: Row(
-                    children: [
-                      SlateButton(
-                        label: 'Approve',
-                        height: 30,
-                        variant: SlateButtonVariant.primary,
-                        onPressed: onApprove,
-                      ),
-                      const SizedBox(width: 7),
-                      SlateButton(
-                        label: 'Reject',
-                        height: 30,
-                        variant: SlateButtonVariant.secondary,
-                        onPressed: onReject,
-                      ),
-                    ],
+                    children: quick
+                        ? [
+                            SlateButton(
+                              label: prompt != null ? 'Allow' : 'Approve',
+                              height: 30,
+                              variant: SlateButtonVariant.primary,
+                              onPressed: onApprove,
+                            ),
+                            const SizedBox(width: 7),
+                            SlateButton(
+                              label: prompt != null ? 'No' : 'Reject',
+                              height: 30,
+                              variant: SlateButtonVariant.secondary,
+                              onPressed: onReject,
+                            ),
+                          ]
+                        : [
+                            SlateButton(
+                              label: prompt.kind == PromptKind.plan ? 'Review plan' : 'Answer',
+                              icon: PhosphorIconsRegular.chatCircleText,
+                              height: 30,
+                              variant: SlateButtonVariant.primary,
+                              onPressed: onTap,
+                            ),
+                          ],
                   ),
                 ),
               ] else if (isLimited) ...[

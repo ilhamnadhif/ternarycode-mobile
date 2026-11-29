@@ -1,0 +1,12 @@
+{
+  "agent": "claude",
+  "output": "\n ▐▛███▛█   Claude Code v2.1.332\n▝▜██████▀  Opus 5.5 with xhigh effort · Claude Ultra\n ▝▝   ▝▝   /…/Users/dev/projects/demo/proj-claude\n\n\n❯ Run the bash command: ls -la ; then tell me how many entries there are.\n\n⏺ Listing all files in current directory\n  ⎿  $ ls -la\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n· Orbiting… (2s · ↓ 74 tokens)\n\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← 1 agent",
+  "prompt": null,
+  "activity": {
+    "working": true,
+    "label": "Orbiting…",
+    "detail": "2s · ↓ 74 tokens",
+    "mode": "auto mode",
+    "model": "Opus 5.5 with xhigh effort"
+  }
+}

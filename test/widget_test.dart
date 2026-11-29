@@ -79,9 +79,12 @@ void main() {
     expect(find.text('4 active'), findsOneWidget);
     expect(find.byTooltip('Toggle line wrap'), findsOneWidget);
     expect(find.byTooltip('Copy terminal output'), findsOneWidget);
-    expect(find.text('Approve'), findsOneWidget);
-    expect(find.text('Reject'), findsOneWidget);
-    expect(find.text('Stop'), findsOneWidget);
+    // The agent's question as a native card (desktop 0.3.35+): the command, Allow / always / No.
+    expect(find.text('Bash command'), findsOneWidget);
+    expect(find.text('\$ npm test -- auth'), findsOneWidget);
+    expect(find.text('Allow'), findsOneWidget);
+    expect(find.text('No'), findsOneWidget);
+    expect(find.text('manual mode'), findsOneWidget, reason: 'the mode chip');
 
     // Toggle line wrap directly from Live control bar
     final initialWrap = ctrl.settings.termWrap;
@@ -92,12 +95,23 @@ void main() {
     await tester.pump();
 
     // Toggle collapsible Terminal keys via keyboard button
+    final keyEsc = find.descendant(of: find.byType(QuickKeysStrip), matching: find.text('Esc'));
     await tester.tap(find.byTooltip('Terminal keys'));
     await tester.pump();
-    expect(find.text('Esc'), findsOneWidget);
+    expect(keyEsc, findsOneWidget);
     await tester.tap(find.byTooltip('Terminal keys'));
     await tester.pump();
-    expect(find.text('Esc'), findsNothing);
+    expect(keyEsc, findsNothing);
+
+    // Slash commands of the agent while one is typed.
+    await tester.enterText(find.byType(TextField).last, '/co');
+    await tester.pump();
+    expect(find.text('/compact'), findsOneWidget);
+    expect(find.text('/context'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, '');
+    await tester.pump();
+    expect(find.text('/compact'), findsNothing);
+
 
     // Tap active context bar -> jumps straight to Projects tab with Desktop-style ACTIVE / IDLE tree
     await tester.tap(find.text('4 active'));
@@ -169,11 +183,19 @@ void main() {
     await tester.tap(find.text('All'));
     await tester.pump();
 
-    // Open Screen 10 (Inbox Item Detail for storefront)
-    await tester.tap(find.text('Bash · npm test -- auth'));
+    // The question, read from the agent's screen, sums up the item.
+    expect(find.text('Bash command · npm test -- auth'), findsOneWidget);
+    expect(find.text('Allow'), findsOneWidget, reason: 'an approval is answered from the list');
+
+    // Open Screen 10 (Inbox Item Detail for storefront): the question's card, answered there.
+    await tester.tap(find.text('Bash command · npm test -- auth'));
     await pumpRoute(tester);
     expect(find.text('LAST LINES'), findsOneWidget);
-    expect(find.text('Open Live'), findsOneWidget);
+    expect(find.text('Open in Live'), findsOneWidget);
+    expect(find.text('\$ npm test -- auth'), findsOneWidget);
+    await tester.tap(find.text('Allow'));
+    await tester.pump();
+    expect(find.text('\$ npm test -- auth'), findsNothing, reason: 'answered: the card is gone');
     await tester.tap(find.byTooltip('Back'));
     await pumpRoute(tester);
 

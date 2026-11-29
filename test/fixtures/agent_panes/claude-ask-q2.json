@@ -1,0 +1,70 @@
+{
+  "agent": "claude",
+  "output": "\n ▐▛███▛█   Claude Code v2.1.332\n▝▜██████▀  Opus 5.5 with xhigh effort · Claude Ultra\n ▝▝   ▝▝   /…/Users/dev/projects/demo/proj-claude\n\n\n❯ Use the AskUserQuestion tool now (no other tools) to ask me two questions at once. Question 1, header Color: Which color do\n  you like? single choice with options Red, Green, Blue (each with a short description). Question 2, header Toppings: Which\n  toppings? multiSelect true with options Cheese, Ham, Olives.\n\n\n\n\n\n\n\n\n\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n←  ☒ Color  ☐ Toppings  ✔ Submit  →\n\nWhich toppings do you want?\n\n❯ 1. [ ] Cheese\n         Melty, savory cheese.\n  2. [ ] Ham\n         Thin slices of salty ham.\n  3. [ ] Olives\n         Briny sliced olives.\n  4. [ ] Type something\n     Submit\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  5. Chat about this\n\nEnter to select · Tab/Arrow keys to navigate · Esc to cancel",
+  "prompt": {
+    "id": "4af8a15ff854bde7",
+    "form_id": "cc0671edf15cd5b9",
+    "kind": "question",
+    "agent": "claude",
+    "title": "Which toppings do you want?",
+    "step": {
+      "index": 1,
+      "total": 2,
+      "labels": [
+        "Color",
+        "Toppings"
+      ],
+      "answered": [
+        true,
+        false
+      ]
+    },
+    "multi": true,
+    "options": [
+      {
+        "index": 0,
+        "label": "Cheese",
+        "description": "Melty, savory cheese.",
+        "role": "neutral",
+        "checked": false
+      },
+      {
+        "index": 1,
+        "label": "Ham",
+        "description": "Thin slices of salty ham.",
+        "role": "neutral",
+        "checked": false
+      },
+      {
+        "index": 2,
+        "label": "Olives",
+        "description": "Briny sliced olives.",
+        "role": "neutral",
+        "checked": false
+      },
+      {
+        "index": 3,
+        "label": "Type something",
+        "role": "text",
+        "checked": false
+      },
+      {
+        "index": 4,
+        "label": "Submit",
+        "role": "submit"
+      },
+      {
+        "index": 5,
+        "label": "Chat about this",
+        "role": "chat"
+      }
+    ],
+    "selected": 0,
+    "can_cancel": true,
+    "hint": "Enter to select · Tab/Arrow keys to navigate · Esc to cancel"
+  },
+  "activity": {
+    "working": false,
+    "model": "Opus 5.5 with xhigh effort"
+  }
+}

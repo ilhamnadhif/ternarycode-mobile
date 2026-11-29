@@ -510,6 +510,32 @@ class CompanionApi {
     );
   }
 
+  /// Answers the question on the pane's screen (`AgentPrompt`): option `option` (with `text` for
+  /// a typed answer or a note after a No), the ticks of a list of several (`checked`), or Esc
+  /// (`cancel`). A 409 means the question changed or is gone since the phone was shown it.
+  Future<void> answerPrompt({
+    required String baseUrl,
+    required String token,
+    required int paneId,
+    required String promptId,
+    int? option,
+    String? text,
+    List<int>? checked,
+    bool cancel = false,
+  }) async {
+    await _postJson(
+      '${_cleanBase(baseUrl)}/api/pane/$paneId/answer',
+      token,
+      {
+        'prompt_id': promptId,
+        'option': ?option,
+        'text': ?text,
+        'checked': ?checked,
+        if (cancel) 'cancel': true,
+      },
+    );
+  }
+
   Future<void> switchProfile({
     required String baseUrl,
     required String token,

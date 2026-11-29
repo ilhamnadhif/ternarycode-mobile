@@ -1,3 +1,4 @@
+import 'agent_prompt.dart';
 import 'companion_models.dart';
 import 'host_models.dart';
 
@@ -68,6 +69,29 @@ class DemoFixtures {
           statusLabel: 'Needs input',
           message: 'Bash · npm test -- auth',
           age: '12s',
+          agent: 'claude',
+          activity: const AgentActivity(mode: 'manual mode', model: 'Opus 5.5'),
+          prompt: const AgentPrompt(
+            id: 'demo-claude-bash',
+            formId: 'demo-claude-bash-form',
+            kind: PromptKind.permission,
+            agent: 'claude',
+            title: 'Bash command',
+            question: 'Do you want to proceed?',
+            notes: ['Run the auth test suite'],
+            detail: 'npm test -- auth',
+            detailKind: DetailKind.command,
+            options: [
+              PromptOption(index: 0, label: 'Yes', role: OptionRole.allow),
+              PromptOption(
+                index: 1,
+                label: "Yes, and don't ask again for npm test commands in storefront",
+                role: OptionRole.allowAlways,
+              ),
+              PromptOption(index: 2, label: 'No', role: OptionRole.deny),
+            ],
+            hint: 'Esc to cancel · Tab to amend',
+          ),
           output: [
             '⏺ Update(src/auth/callback.ts)',
             '  ⎿  Updated with 6 additions and 2 removals',
@@ -124,6 +148,13 @@ class DemoFixtures {
           statusLabel: 'Running',
           message: 'Running cargo test --workspace',
           age: '3m',
+          agent: 'codex',
+          activity: const AgentActivity(
+            working: true,
+            label: 'Working',
+            detail: '48s',
+            model: 'GPT-6-Luna high',
+          ),
           output: [
             '• Explored',
             '  └ Read src/companion.rs, src/ade.rs',

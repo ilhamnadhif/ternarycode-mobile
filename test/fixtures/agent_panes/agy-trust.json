@@ -1,0 +1,35 @@
+{
+  "agent": "antigravity",
+  "output": "Accessing workspace:\n\n/Users/dev/projects/demo/proj-\nagy\n\nDo you trust the contents of this project?\n\nAntigravity CLI requires permission to read, edit, and execute files here.\n\n> Yes, I trust this folder\n  No, exit\n\n  ↑/↓ Navigate · enter Confirm\n                                                                                                  auto · Gemini 4 Neon · xhigh\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n",
+  "prompt": {
+    "id": "d161a10739852853",
+    "form_id": "9481e4d66c76e96f",
+    "kind": "trust",
+    "agent": "antigravity",
+    "title": "Trust this folder?",
+    "notes": [
+      "Antigravity CLI requires permission to read, edit, and execute files here."
+    ],
+    "detail": "/Users/dev/projects/demo/proj-agy",
+    "detail_kind": "text",
+    "multi": false,
+    "options": [
+      {
+        "index": 0,
+        "label": "Yes, I trust this folder",
+        "role": "allow"
+      },
+      {
+        "index": 1,
+        "label": "No, exit",
+        "role": "deny"
+      }
+    ],
+    "selected": 0,
+    "can_cancel": true,
+    "hint": "↑/↓ Navigate · enter Confirm"
+  },
+  "activity": {
+    "working": false
+  }
+}

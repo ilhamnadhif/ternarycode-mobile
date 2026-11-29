@@ -1,0 +1,42 @@
+{
+  "agent": "antigravity",
+  "output": "    ▀▀▀▀▀▀▀▀\n   ▄▀▀    ▀▀▄\n  ▄▀▀      ▀▀▄\n\n  Antigravity CLI 1.5.20\n  user@example.com (Google AI Pro)\n  Gemini 4 Neon (XHigh)\n  /Users/dev/projects/demo/proj-\n\n────────────────────────────────────────────────────────────\n> Run this exact shell command using your command tool: curl -sI https://example.com\n\n○ Thought for 5.1s (Request explicitly mandates a direct shell execution targeting an external address. System guidelines...)\n● Ran (curl -sI https://example.com) (ctrl+o to expand)\n\n────────────────────────────────────────────────────────────\n> Use your ask_question tool now to ask me: Which color do you like? with options Red, Green, Blue.\n\n▸ Thought for 3s, 194 tokens\n  Request explicitly specifies querying color preferences with designated options. Formulating the structured prompt param...\n\n? Which color do you like?\n\nQuestion\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\nQuestion 1/1: Which color do you like?\n\n  1. Red\n> 2. Green\n  3. Blue\n  4. Write-in...\n\n  ↑/↓ Navigate · enter Select · esc Skip\nesc to cancel                                                                             accept-edits · Gemini 4 Neon · xhigh",
+  "prompt": {
+    "id": "801d3912c4a7a170",
+    "form_id": "bfde78bb02864102",
+    "kind": "question",
+    "agent": "antigravity",
+    "title": "Which color do you like?",
+    "multi": false,
+    "options": [
+      {
+        "index": 0,
+        "label": "Red",
+        "role": "neutral"
+      },
+      {
+        "index": 1,
+        "label": "Green",
+        "role": "neutral"
+      },
+      {
+        "index": 2,
+        "label": "Blue",
+        "role": "neutral"
+      },
+      {
+        "index": 3,
+        "label": "Write-in",
+        "role": "text"
+      }
+    ],
+    "selected": 1,
+    "can_cancel": true,
+    "hint": "↑/↓ Navigate · enter Select · esc Skip"
+  },
+  "activity": {
+    "working": true,
+    "mode": "accept-edits",
+    "model": "Gemini 4 Neon · xhigh"
+  }
+}

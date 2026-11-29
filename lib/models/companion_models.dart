@@ -1,4 +1,5 @@
 import '../theme/agent_icons.dart';
+import 'agent_prompt.dart';
 
 /// Exact Dart mirror of `CompanionSnapshot` in desktop `src/companion.rs`.
 class CompanionSnapshot {
@@ -59,14 +60,17 @@ class CompanionSnapshot {
     );
   }
 
-  int get waitingCount =>
-      panes.where((p) => p.status == 'needs_input' || p.rateLimit != null).length;
+  int get waitingCount => panes
+      .where((p) =>
+          p.status == 'needs_input' || p.rateLimit != null || p.prompt != null)
+      .length;
 
   int get urgentInboxCount => panes
       .where((p) =>
           p.status == 'needs_input' ||
           p.status == 'failed' ||
-          p.rateLimit != null)
+          p.rateLimit != null ||
+          p.prompt != null)
       .length;
 
   int get runningCount =>
@@ -222,6 +226,9 @@ class CompanionPane {
     this.rateLimit,
     this.age = 'now',
     this.remoteOpened = false,
+    this.agent,
+    this.prompt,
+    this.activity,
   });
 
   final int id;
@@ -241,6 +248,15 @@ class CompanionPane {
   final CompanionRateLimit? rateLimit;
   final String age;
   final bool remoteOpened;
+
+  /// `claude`, `codex` or `antigravity` when the desktop wraps this agent (0.3.35+).
+  final String? agent;
+
+  /// What the agent asks now, read from its screen by the desktop.
+  final AgentPrompt? prompt;
+
+  /// What it is doing (working, mode, model).
+  final AgentActivity? activity;
 
   factory CompanionPane.fromJson(Map<String, dynamic> json) {
     return CompanionPane(
@@ -264,6 +280,13 @@ class CompanionPane {
           : null,
       age: (json['age'] as String?) ?? 'live',
       remoteOpened: (json['remote_opened'] as bool?) ?? false,
+      agent: json['agent'] as String?,
+      prompt: json['prompt'] is Map<String, dynamic>
+          ? AgentPrompt.fromJson(json['prompt'] as Map<String, dynamic>)
+          : null,
+      activity: json['activity'] is Map<String, dynamic>
+          ? AgentActivity.fromJson(json['activity'] as Map<String, dynamic>)
+          : null,
     );
   }
 
@@ -276,6 +299,9 @@ class CompanionPane {
     CompanionRateLimit? rateLimit,
     bool clearRateLimit = false,
     bool? remoteOpened,
+    AgentPrompt? prompt,
+    bool clearPrompt = false,
+    AgentActivity? activity,
   }) {
     return CompanionPane(
       id: id,
@@ -295,6 +321,9 @@ class CompanionPane {
       rateLimit: clearRateLimit ? null : (rateLimit ?? this.rateLimit),
       age: age,
       remoteOpened: remoteOpened ?? this.remoteOpened,
+      agent: agent,
+      prompt: clearPrompt ? null : (prompt ?? this.prompt),
+      activity: activity ?? this.activity,
     );
   }
 
@@ -313,10 +342,13 @@ class CompanionPane {
       rateLimit != null ? 'Rate limited' : statusLabel;
 
   String get agentKey =>
-      AgentTile.normalizeAgent(provider ?? label);
+      AgentTile.normalizeAgent(agent ?? provider ?? label);
 
   bool get isUrgent =>
-      status == 'needs_input' || status == 'failed' || rateLimit != null;
+      status == 'needs_input' ||
+      status == 'failed' ||
+      rateLimit != null ||
+      prompt != null;
 
   /// True when this pane is just an untouched/idle default shell (no AI agent,
   /// no active/running/failed process, not explicitly opened from mobile).

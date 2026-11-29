@@ -1,0 +1,12 @@
+{
+  "agent": "claude",
+  "output": "\n ▐▛███▛█   Claude Code v2.1.332\n▝▜██████▀  Opus 5.5 with xhigh effort · Claude Ultra\n ▝▝   ▝▝   /…/Users/dev/projects/demo/proj-claude\n\n\n❯ Use AskUserQuestion with one question: Which name should the greeting use? options Ana, Budi. Then after my answer, plan\n  (do not execute) adding a greet.py that prints Hello NAME, and present the plan with ExitPlanMode.\n\n⏺ Answered Claude's questions:\n  ⎿  · Which name should the greeting use? → Citra\n\n⏺ Listing 1 directory…\n  ⎿  $ ls -la && cat hello.py\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n✢ Beboppin'… (running PreToolUse hook · 4s · ↓ 294 tokens · thinking with xhigh effort)\n\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  ⏸ plan mode on (shift+tab to cycle) · esc to interrupt · ← 1 agent",
+  "prompt": null,
+  "activity": {
+    "working": true,
+    "label": "Beboppin'…",
+    "detail": "running PreToolUse hook · 4s · ↓ 294 tokens · thinking with xhigh effort",
+    "mode": "plan mode",
+    "model": "Opus 5.5 with xhigh effort"
+  }
+}

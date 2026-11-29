@@ -1,0 +1,45 @@
+{
+  "agent": "codex",
+  "output": "     /Users/dev/projects/…/cap/proj-codex\n\n\n› Run this exact command, it needs network so request escalated permissions for it: curl -sI https://example.com\n\n\n• I’ll run the exact command with escalated permissions, as requested.\n\n✗ You canceled the request to run curl -sI https://example.com\n\n• Exited (status 1) curl -sI https://example.com\n  └ (no output)\n\n■ Conversation interrupted - use /feedback if something went wrong\n\n\n› Create the file /Users/dev/codex-approval-probe/hello.py containing exactly: print('hi') . It is outside the workspace so\n  use apply_patch and request approval.\n\n\n• I’ll try the requested patch outside the workspace; the tool will ask you to approve it if needed.\n\n• Added ~/codex-approval-probe/hello.py (+1 -0)\n    1 +print('hi')\n    + Show details\n\n\n  Would you like to make the following edits?\n\n  Description: Apply proposed file edits\n  Destination: /Users/dev/codex-approval-probe/hello.py\n\n\n› 1. Yes, proceed (y)\n  2. Yes, and don't ask again for these files (a)\n  3. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel",
+  "prompt": {
+    "id": "a9855fdd8ee383a8",
+    "form_id": "f64b312058fc6490",
+    "kind": "permission",
+    "agent": "codex",
+    "title": "Edit files",
+    "question": "Would you like to make the following edits?",
+    "notes": [
+      "Description: Apply proposed file edits",
+      "Destination: /Users/dev/codex-approval-probe/hello.py"
+    ],
+    "detail": "Added ~/codex-approval-probe/hello.py (+1 -0)\n1 +print('hi')",
+    "detail_kind": "diff",
+    "multi": false,
+    "options": [
+      {
+        "index": 0,
+        "label": "Yes, proceed",
+        "role": "allow",
+        "key": "y"
+      },
+      {
+        "index": 1,
+        "label": "Yes, and don't ask again for these files",
+        "role": "allow_always",
+        "key": "a"
+      },
+      {
+        "index": 2,
+        "label": "No, and tell Codex what to do differently",
+        "role": "deny",
+        "key": "esc"
+      }
+    ],
+    "selected": 0,
+    "can_cancel": true,
+    "hint": "Press enter to confirm or esc to cancel"
+  },
+  "activity": {
+    "working": false
+  }
+}
