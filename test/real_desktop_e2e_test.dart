@@ -114,6 +114,20 @@ void main() {
         await wait((p) => idle(p) && p.output.contains('HTTP'), 'curl ran');
       }
       expect(ctrl.isAnswering(p.id, q.id), isFalse, reason: 'through once the question is gone');
+
+      // Earlier output: Claude Code and Codex draw on the alternate screen (their conversation
+      // file is read), Antigravity CLI has the terminal's scrollback. Codex writes its file a
+      // moment after its screen.
+      final what = agent == 'claude' ? 'dart_ok' : 'example.com';
+      PaneHistory? h;
+      for (var i = 0; i < 20; i++) {
+        h = await ctrl.loadPaneHistory(p.id);
+        if (h != null && h.text.contains(what)) break;
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      expect(h, isNotNull);
+      expect(h!.source, agent == 'antigravity' ? 'terminal' : 'transcript');
+      expect(h.text, contains(what));
     }
 
     if (agent == 'claude') {

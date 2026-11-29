@@ -545,6 +545,7 @@ class _LiveScreenState extends State<LiveScreen> {
               output: pane.output,
               fontSize: ctrl.settings.termFontSize,
               wrap: ctrl.settings.termWrap,
+              loadHistory: (lines) => ctrl.loadPaneHistory(pane.id, lines: lines),
             ),
           ),
         ),

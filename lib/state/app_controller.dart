@@ -1060,6 +1060,45 @@ class AppController extends ChangeNotifier {
   /// How long an answer may take to show on the desktop before the card frees its buttons.
   Duration answerTimeout = const Duration(seconds: 12);
 
+  /// Hosts whose TernaryCode has no `/history` yet (said once).
+  final Set<String> _historyUnsupported = {};
+
+  /// The pane's earlier output (its last [lines] rows): what the live output, the end of the
+  /// screen only, leaves out. `null` when it cannot be read now.
+  Future<PaneHistory?> loadPaneHistory(int paneId, {int lines = 3000}) async {
+    if (isDemoMode) {
+      final pane = snapshot.panes.where((p) => p.id == paneId).firstOrNull;
+      if (pane == null) return null;
+      final earlier = [
+        for (var i = 1; i <= 60; i++) '  earlier output line $i',
+      ].join('\n');
+      final text = '$earlier\n${pane.output}';
+      return PaneHistory(text: text, lines: '\n'.allMatches(text).length + 1, more: false, source: 'terminal');
+    }
+    final host = activeHost;
+    if (host == null || _historyUnsupported.contains(host.id)) return null;
+    final token = await _storage.readToken(host.id);
+    if (token == null) return null;
+    try {
+      return await _api.fetchPaneHistory(
+        baseUrl: _effectiveBaseUrl(host),
+        token: token,
+        paneId: paneId,
+        lines: lines,
+      );
+    } on CompanionApiException catch (e) {
+      if (e.statusCode == 404 && e.message != 'no such pane') {
+        _historyUnsupported.add(host.id);
+        showToast('Update TernaryCode on the computer to scroll back further');
+      } else if (e.isUnauthorized) {
+        _handleActionError(host.id, e);
+      } else if (e.statusCode != 404) {
+        showToast('Could not load earlier output');
+      }
+      return null;
+    }
+  }
+
   /// Dismisses a stale rate-limit banner on `paneId` and clears profile cooldown
   /// on desktop when no other pane is still blocked on that profile.
   Future<void> dismissRateLimit(int paneId) {

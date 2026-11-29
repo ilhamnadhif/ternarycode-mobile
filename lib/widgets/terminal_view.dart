@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../models/companion_models.dart';
@@ -28,6 +29,7 @@ class TerminalOutputView extends StatefulWidget {
     this.showLatestPill = true,
     this.controller,
     this.padding = const EdgeInsets.fromLTRB(12, 10, 12, 14),
+    this.loadHistory,
   });
 
   final String output;
@@ -41,6 +43,10 @@ class TerminalOutputView extends StatefulWidget {
   final ScrollController? controller;
   final EdgeInsetsGeometry padding;
 
+  /// Reads the pane's earlier output (its last `lines` rows) when the top is reached: [output]
+  /// is the end of the screen only.
+  final Future<PaneHistory?> Function(int lines)? loadHistory;
+
   @override
   State<TerminalOutputView> createState() => _TerminalOutputViewState();
 }
@@ -50,6 +56,18 @@ class _TerminalOutputViewState extends State<TerminalOutputView> {
   bool _stickToBottom = true;
   bool _scrolledUp = false;
   bool _jumping = false;
+
+  // Earlier output, shown in place of the live output while it is read (scrolled up to).
+  PaneHistory? _history;
+  bool _loadingHistory = false;
+  bool _historyEnd = false;
+  DateTime? _historyRetryAt;
+  double _lastPixels = 0;
+
+  /// The most rows asked for (the desktop sends no more).
+  static const int _historyMaxLines = 10000;
+
+  String get _shown => _history?.text ?? widget.output;
 
   // Memoized parsed terminal lines so scrolling, toasts, and composer typing
   // never re-run regex parsing when output/font/theme haven't changed.
@@ -75,6 +93,14 @@ class _TerminalOutputViewState extends State<TerminalOutputView> {
       oldWidget.controller?.removeListener(_handleScroll);
       _scrollCtrl.addListener(_handleScroll);
     }
+    if (oldWidget.paneId != widget.paneId) {
+      _history = null;
+      _loadingHistory = false;
+      _historyEnd = false;
+      _historyRetryAt = null;
+    }
+    // Reading earlier output: the live output changes below it, unseen.
+    if (_history != null) return;
     if (oldWidget.paneId != widget.paneId ||
         (oldWidget.output.trim().isEmpty && widget.output.trim().isNotEmpty)) {
       _stickToBottom = true;
@@ -99,11 +125,87 @@ class _TerminalOutputViewState extends State<TerminalOutputView> {
       return;
     }
     final dist = pos.maxScrollExtent - pos.pixels;
+    // Moved by the user (a drag, a fling, a wheel): not by the output growing or shrinking.
+    final goingUp = pos.pixels < _lastPixels && pos.userScrollDirection == ScrollDirection.forward;
+    final goingDown = pos.pixels > _lastPixels && pos.userScrollDirection == ScrollDirection.reverse;
+    _lastPixels = pos.pixels;
     _stickToBottom = dist <= 64;
     final up = dist > 72;
     if (up != _scrolledUp && mounted) {
       setState(() => _scrolledUp = up);
     }
+    // Back down at the end of the earlier output: the live output again.
+    if (_history != null && dist <= 4 && goingDown) {
+      _leaveHistory();
+      return;
+    }
+    if (pos.pixels <= 80 && goingUp) {
+      _loadEarlier();
+    }
+  }
+
+  Future<void> _loadEarlier() async {
+    final load = widget.loadHistory;
+    if (load == null || _loadingHistory || _historyEnd) return;
+    final retry = _historyRetryAt;
+    if (retry != null && DateTime.now().isBefore(retry)) return;
+    final current = _history;
+    if (current != null && (!current.more || current.lines >= _historyMaxLines)) {
+      _historyEnd = true;
+      return;
+    }
+    final pane = widget.paneId;
+    setState(() => _loadingHistory = true);
+    final got = await load(current == null ? 3000 : _historyMaxLines);
+    if (!mounted || widget.paneId != pane) return;
+    _loadingHistory = false;
+    final shownLines = '\n'.allMatches(_shown).length + 1;
+    // Nothing earlier than what shows (a terminal with no scrollback yet).
+    final useless = got == null ||
+        got.text.trim().isEmpty ||
+        (!got.isTranscript && got.lines <= shownLines);
+    if (useless) {
+      setState(() {
+        if (got == null) {
+          _historyRetryAt = DateTime.now().add(const Duration(seconds: 15));
+        } else if (current == null) {
+          // Asked again on a later scroll: the agent may have written more.
+          _historyRetryAt = DateTime.now().add(const Duration(seconds: 5));
+        } else {
+          _historyEnd = true;
+        }
+      });
+      return;
+    }
+    // Keep what is read in place: the same distance from the end as before.
+    final fromEnd = _scrollCtrl.hasClients
+        ? _scrollCtrl.position.maxScrollExtent - _scrollCtrl.position.pixels
+        : 0.0;
+    setState(() {
+      _history = got;
+      _historyEnd = !got.more || got.lines >= _historyMaxLines;
+      _stickToBottom = false;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollCtrl.hasClients) return;
+      final max = _scrollCtrl.position.maxScrollExtent;
+      _jumping = true;
+      _scrollCtrl.jumpTo((max - fromEnd).clamp(0.0, max));
+      _jumping = false;
+      _lastPixels = _scrollCtrl.position.pixels;
+    });
+  }
+
+  void _leaveHistory() {
+    if (!mounted) return;
+    setState(() {
+      _history = null;
+      _historyEnd = false;
+      _historyRetryAt = null;
+      _stickToBottom = true;
+      _scrolledUp = false;
+    });
+    _scheduleScrollToBottom(force: true);
   }
 
   void _scheduleScrollToBottom({bool force = false}) {
@@ -122,6 +224,10 @@ class _TerminalOutputViewState extends State<TerminalOutputView> {
 
   Future<void> _jumpToLatest() async {
     if (!_scrollCtrl.hasClients) return;
+    if (_history != null) {
+      _leaveHistory();
+      return;
+    }
     _stickToBottom = true;
     _jumping = true;
     if (_scrolledUp && mounted) {
@@ -145,16 +251,17 @@ class _TerminalOutputViewState extends State<TerminalOutputView> {
   }
 
   List<TerminalLineData> _parsedLines(SlateColors c) {
-    if (_cachedOutput == widget.output &&
+    final shown = _shown;
+    if (_cachedOutput == shown &&
         _cachedFontSize == widget.fontSize &&
         _cachedIsDark == c.isDark) {
       return _cachedLines;
     }
-    _cachedOutput = widget.output;
+    _cachedOutput = shown;
     _cachedFontSize = widget.fontSize;
     _cachedIsDark = c.isDark;
     _cachedLines = AnsiTerminalParser.parse(
-      widget.output,
+      shown,
       c,
       fontSize: widget.fontSize,
     );
@@ -274,10 +381,86 @@ class _TerminalOutputViewState extends State<TerminalOutputView> {
     );
   }
 
+  /// Above the lines: a way to the earlier output (also when the live output does not fill the
+  /// view, so cannot be scrolled), the earlier output being read, or what is shown and where it
+  /// is from.
+  Widget? _historyHeader(SlateColors c, double hPad) {
+    final h = _history;
+    if (!_loadingHistory && h == null) {
+      final retry = _historyRetryAt;
+      if (widget.loadHistory == null || _historyEnd || (retry != null && DateTime.now().isBefore(retry))) {
+        return null;
+      }
+      return Padding(
+        padding: EdgeInsets.fromLTRB(hPad - 6, 0, hPad, 4),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: InkWell(
+            onTap: _loadEarlier,
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(PhosphorIconsRegular.arrowUp, size: 12, color: c.text3),
+                  const SizedBox(width: 6),
+                  Text('Earlier output', style: SlateTypography.data(c, size: 10.5, color: c.text3)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    final String label;
+    if (_loadingHistory) {
+      label = 'Loading earlier output…';
+    } else {
+      final what = h!.isTranscript ? 'The conversation' : 'Earlier output';
+      if (!h.more) {
+        label = h.isTranscript ? "The conversation, from the agent's own log" : 'Earlier output, from the start';
+      } else if (_historyEnd) {
+        label = '$what, its last ${h.lines} lines';
+      } else {
+        label = '$what · scroll up for more';
+      }
+    }
+    return Padding(
+      padding: EdgeInsets.fromLTRB(hPad, 2, hPad, 8),
+      child: Row(
+        children: [
+          if (_loadingHistory)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: SizedBox(
+                width: 10,
+                height: 10,
+                child: CircularProgressIndicator(strokeWidth: 1.5, color: c.text3),
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Icon(PhosphorIconsRegular.clockCounterClockwise, size: 12, color: c.text3),
+            ),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: SlateTypography.data(c, size: 10.5, color: c.text3),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.slate;
-    final trimmed = widget.output.trim();
+    final trimmed = _shown.trim();
     if (trimmed.isEmpty) {
       final label = widget.agentLabel ?? 'terminal';
       return Center(
@@ -353,11 +536,14 @@ class _TerminalOutputViewState extends State<TerminalOutputView> {
           )
         : null;
 
+    final historyHeader = _historyHeader(c, hPad);
+
     final Widget innerContent = widget.wrap
         ? SelectionArea(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                ?historyHeader,
                 ..._buildWrappedChildren(lines, c, hPad),
                 ?runningFooter,
               ],
@@ -370,6 +556,7 @@ class _TerminalOutputViewState extends State<TerminalOutputView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    ?historyHeader,
                     for (final line in lines)
                       _buildRegularLine(line, hPad, wrap: false),
                     ?runningFooter,
@@ -391,7 +578,7 @@ class _TerminalOutputViewState extends State<TerminalOutputView> {
               if (n.depth != 0 || n.metrics.axis != Axis.vertical) {
                 return false;
               }
-              if (_stickToBottom && !_jumping && _scrollCtrl.hasClients) {
+              if (_stickToBottom && _history == null && !_jumping && _scrollCtrl.hasClients) {
                 final max = n.metrics.maxScrollExtent;
                 if (max > 0 && (n.metrics.pixels - max).abs() > 2) {
                   _scheduleScrollToBottom();
@@ -410,7 +597,7 @@ class _TerminalOutputViewState extends State<TerminalOutputView> {
             ),
           ),
         ),
-        if (widget.showLatestPill && _scrolledUp)
+        if (widget.showLatestPill && (_scrolledUp || _history != null))
           Positioned(
             right: 12,
             bottom: 12,
@@ -440,7 +627,7 @@ class _TerminalOutputViewState extends State<TerminalOutputView> {
                           size: 12, color: c.text),
                       const SizedBox(width: 4),
                       Text(
-                        'Latest',
+                        _history != null ? 'Live' : 'Latest',
                         style: SlateTypography.data(c,
                             size: 11, color: c.text, weight: FontWeight.w500),
                       ),

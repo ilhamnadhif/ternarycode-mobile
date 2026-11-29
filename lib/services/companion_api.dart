@@ -536,6 +536,43 @@ class CompanionApi {
     );
   }
 
+  /// The pane's earlier output (at most [lines] rows, the last ones).
+  Future<PaneHistory> fetchPaneHistory({
+    required String baseUrl,
+    required String token,
+    required int paneId,
+    int lines = 3000,
+  }) async {
+    final uri = Uri.parse('${_cleanBase(baseUrl)}/api/pane/$paneId/history?lines=$lines');
+    http.Response resp;
+    try {
+      // A long conversation file takes the desktop a moment to read.
+      resp = await _client
+          .get(uri, headers: _authHeaders(token))
+          .timeout(const Duration(seconds: 20));
+    } on TimeoutException {
+      throw const CompanionApiException('Request timed out', isNetwork: true);
+    } catch (e) {
+      throw CompanionApiException('Network error: $e', isNetwork: true);
+    }
+    if (resp.statusCode == 401) {
+      throw const CompanionApiException(
+        'Device token was revoked on desktop.',
+        statusCode: 401,
+        isUnauthorized: true,
+      );
+    }
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw CompanionApiException(
+        _extractError(resp.body) ?? 'Could not read earlier output (HTTP ${resp.statusCode}).',
+        statusCode: resp.statusCode,
+      );
+    }
+    return PaneHistory.fromJson(
+      _decodeJsonMap(resp.body, 'Malformed history from host.'),
+    );
+  }
+
   Future<void> switchProfile({
     required String baseUrl,
     required String token,

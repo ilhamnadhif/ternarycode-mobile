@@ -130,6 +130,14 @@ void main() {
     ctrl.selectPane(3);
     await tester.pump();
     await shot('live-codex-working');
+    // Scrolled past the top: the earlier output, read in place.
+    await tester.tap(find.text('Earlier output'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    final term = find.byWidgetPredicate((w) => w is SingleChildScrollView && w.scrollDirection == Axis.vertical).first;
+    await tester.drag(term, const Offset(0, 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    await shot('live-codex-history');
     ctrl.dispose();
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();

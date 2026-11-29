@@ -207,6 +207,35 @@ class CompanionSession {
       livePane == null && id.isNotEmpty && !id.startsWith('pane-');
 }
 
+/// A pane's earlier output, from `/api/pane/<id>/history`: the terminal's scrollback, or for a
+/// full-screen agent (Claude Code, Codex) its conversation as text.
+class PaneHistory {
+  const PaneHistory({
+    required this.text,
+    required this.lines,
+    required this.more,
+    required this.source,
+  });
+
+  final String text;
+  final int lines;
+
+  /// Earlier lines exist than the ones sent.
+  final bool more;
+
+  /// `terminal` or `transcript`.
+  final String source;
+
+  bool get isTranscript => source == 'transcript';
+
+  factory PaneHistory.fromJson(Map<String, dynamic> json) => PaneHistory(
+        text: json['text'] as String? ?? '',
+        lines: (json['lines'] as num?)?.toInt() ?? 0,
+        more: json['more'] as bool? ?? false,
+        source: json['source'] as String? ?? 'terminal',
+      );
+}
+
 class CompanionPane {
   const CompanionPane({
     required this.id,
