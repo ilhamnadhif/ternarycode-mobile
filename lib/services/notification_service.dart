@@ -3,22 +3,60 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:local_auth/local_auth.dart';
 
-typedef NotificationActionHandler = Future<void> Function(
-  String actionId,
-  int paneId, {
-  String? profileId,
+enum NotificationAction { open, approve, reject, failover }
+
+/// The payload identifies a target. Only an explicit Android button selects an action.
+typedef NotificationTarget = ({
+  String hostId,
+  int paneId,
+  String? promptId,
+  String? limitFrom,
+  int? limitReset,
+  String? nextProfileId,
 });
+
+typedef NotificationActionHandler =
+    Future<void> Function(NotificationTarget target, {NotificationAction action});
+
+NotificationTarget? readNotificationTarget(String? payload) {
+  if (payload == null || payload.isEmpty) return null;
+  try {
+    if (jsonDecode(payload) case {'hostId': String hostId, 'paneId': int paneId} && final data) {
+      if (hostId.isEmpty || paneId <= 0) return null;
+      return (
+        hostId: hostId,
+        paneId: paneId,
+        promptId: data['promptId'] as String?,
+        limitFrom: data['from'] as String?,
+        limitReset: data['reset'] as int?,
+        nextProfileId: data['profileId'] as String?,
+      );
+    }
+  } on FormatException {
+    return null;
+  } on TypeError {
+    return null;
+  }
+  return null;
+}
 
 /// Notification + biometric contract so Android OS channels and tests share one clean API.
 abstract class NotificationBackend {
   Future<void> init(NotificationActionHandler onAction);
+  Future<bool> requestPermission();
+  Future<void> showTestAlert();
   Future<void> showApprovalAlert({
+    required String hostId,
+    String? promptId,
+    bool quickActions = false,
     required int paneId,
     required String project,
     required String agent,
     required String command,
   });
   Future<void> showRateLimitAlert({
+    required String hostId,
+    required int limitReset,
     required int paneId,
     required String project,
     required String fromProfile,
@@ -26,6 +64,7 @@ abstract class NotificationBackend {
     String? nextProfileId,
   });
   Future<void> showFailedAlert({
+    required String hostId,
     required int paneId,
     required String project,
     required String title,
@@ -35,10 +74,10 @@ abstract class NotificationBackend {
 }
 
 class AndroidNotificationService implements NotificationBackend {
-  final FlutterLocalNotificationsPlugin _plugin =
-      FlutterLocalNotificationsPlugin();
+  final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   final LocalAuthentication _localAuth = LocalAuthentication();
   bool _initialized = false;
+  final _posted = <int, String>{};
 
   static const _urgentChannelId = 'tc_agent_urgent';
 
@@ -46,26 +85,29 @@ class AndroidNotificationService implements NotificationBackend {
   Future<void> init(NotificationActionHandler onAction) async {
     if (_initialized || kIsWeb) return;
     try {
+      void dispatch(NotificationResponse response) {
+        final target = readNotificationTarget(response.payload);
+        if (target == null) return;
+        // Old notifications, including cold launches, only open the current pane.
+        final live = _posted[response.id] == response.payload;
+        if (live) _posted.remove(response.id);
+        final action =
+            live &&
+                response.notificationResponseType ==
+                    NotificationResponseType.selectedNotificationAction
+            ? NotificationAction.values.where((a) => a.name == response.actionId).firstOrNull
+            : null;
+        onAction(target, action: action ?? NotificationAction.open);
+      }
+
       const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
       await _plugin.initialize(
         const InitializationSettings(android: androidInit),
-        onDidReceiveNotificationResponse: (resp) async {
-          final payloadStr = resp.payload;
-          if (payloadStr == null || payloadStr.isEmpty) return;
-          try {
-            final decoded = jsonDecode(payloadStr);
-            if (decoded is! Map<String, dynamic>) return;
-            final paneId = (decoded['paneId'] as num?)?.toInt() ?? 0;
-            final nextProfile = decoded['profileId'] as String?;
-            final act = resp.actionId ?? 'open';
-            await onAction(act, paneId, profileId: nextProfile);
-          } catch (_) {}
-        },
+        onDidReceiveNotificationResponse: dispatch,
       );
 
-      final android = _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
-      await android?.requestNotificationsPermission();
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
       await android?.createNotificationChannel(
         const AndroidNotificationChannel(
           _urgentChannelId,
@@ -76,45 +118,88 @@ class AndroidNotificationService implements NotificationBackend {
         ),
       );
       _initialized = true;
+      final launch = await _plugin.getNotificationAppLaunchDetails();
+      if (launch?.didNotificationLaunchApp == true && launch?.notificationResponse != null) {
+        dispatch(launch!.notificationResponse!);
+      }
     } catch (_) {
       // Safe no-op on platforms/tests without native plugin binding.
     }
   }
 
   @override
+  Future<bool> requestPermission() async {
+    if (!_initialized) return false;
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    return await android?.requestNotificationsPermission() ?? false;
+  }
+
+  @override
+  Future<void> showTestAlert() => _plugin.show(
+    0,
+    'Test notification',
+    'TernaryCode alerts are working. No action needed.',
+    const NotificationDetails(
+      android: AndroidNotificationDetails(_urgentChannelId, 'Agent Approvals & Limits'),
+    ),
+  );
+
+  static const _review = AndroidNotificationAction(
+    'open',
+    'Review in app',
+    showsUserInterface: true,
+    cancelNotification: true,
+  );
+
+  // Android may reuse an intent if the notification id matches another host's.
+  int _alertId(String hostId, int paneId, String kind) {
+    return Object.hash(hostId, paneId, kind) & 0x7fffffff;
+  }
+
+  @override
   Future<void> showApprovalAlert({
+    required String hostId,
+    String? promptId,
+    bool quickActions = false,
     required int paneId,
     required String project,
     required String agent,
     required String command,
   }) async {
     if (!_initialized) return;
+    final id = _alertId(hostId, paneId, 'input');
+    final payload = jsonEncode({'hostId': hostId, 'paneId': paneId, 'promptId': promptId});
+    _posted.remove(id);
+    if (quickActions) _posted[id] = payload;
     final details = AndroidNotificationDetails(
       _urgentChannelId,
       'Agent Approvals & Limits',
       importance: Importance.high,
       priority: Priority.high,
       subText: project,
-      actions: const [
-        AndroidNotificationAction('approve', 'Approve',
-            showsUserInterface: false, cancelNotification: true),
-        AndroidNotificationAction('reject', 'Reject',
-            showsUserInterface: false, cancelNotification: true),
-        AndroidNotificationAction('open', 'Open',
-            showsUserInterface: true, cancelNotification: true),
+      styleInformation: BigTextStyleInformation(command),
+      actions: [
+        if (quickActions) ...const [
+          AndroidNotificationAction('approve', 'Allow once', showsUserInterface: true),
+          AndroidNotificationAction('reject', 'Reject', showsUserInterface: true),
+        ],
+        _review,
       ],
     );
     await _plugin.show(
-      1000 + paneId,
-      '$agent wants to run a command',
+      id,
+      '$agent needs your input',
       command,
       NotificationDetails(android: details),
-      payload: jsonEncode({'paneId': paneId}),
+      payload: payload,
     );
   }
 
   @override
   Future<void> showRateLimitAlert({
+    required String hostId,
+    required int limitReset,
     required int paneId,
     required String project,
     required String fromProfile,
@@ -122,36 +207,44 @@ class AndroidNotificationService implements NotificationBackend {
     String? nextProfileId,
   }) async {
     if (!_initialized) return;
-    final actions = <AndroidNotificationAction>[
-      if (nextProfileId != null)
-        AndroidNotificationAction(
-          'failover',
-          'Resume on $nextProfileId',
-          showsUserInterface: false,
-          cancelNotification: true,
-        ),
-      const AndroidNotificationAction('open', 'Open',
-          showsUserInterface: true, cancelNotification: true),
-    ];
+    final id = _alertId(hostId, paneId, 'limit');
+    final payload = jsonEncode({
+      'hostId': hostId,
+      'paneId': paneId,
+      'from': fromProfile,
+      'reset': limitReset,
+      'profileId': nextProfileId,
+    });
+    _posted.remove(id);
+    if (nextProfileId != null) _posted[id] = payload;
     final details = AndroidNotificationDetails(
       _urgentChannelId,
       'Agent Approvals & Limits',
       importance: Importance.high,
       priority: Priority.high,
       subText: project,
-      actions: actions,
+      actions: [
+        if (nextProfileId != null)
+          AndroidNotificationAction(
+            'failover',
+            'Resume on $nextProfileId',
+            showsUserInterface: true,
+          ),
+        _review,
+      ],
     );
     await _plugin.show(
-      2000 + paneId,
+      id,
       '$fromProfile hit its usage limit',
       'Resets in $resetsIn${nextProfileId != null ? ' · $nextProfileId ready' : ''}',
       NotificationDetails(android: details),
-      payload: jsonEncode({'paneId': paneId, 'profileId': nextProfileId}),
+      payload: payload,
     );
   }
 
   @override
   Future<void> showFailedAlert({
+    required String hostId,
     required int paneId,
     required String project,
     required String title,
@@ -165,11 +258,11 @@ class AndroidNotificationService implements NotificationBackend {
       priority: Priority.defaultPriority,
     );
     await _plugin.show(
-      3000 + paneId,
+      _alertId(hostId, paneId, 'failed'),
       '$project · $title',
       message,
       const NotificationDetails(android: details),
-      payload: jsonEncode({'paneId': paneId}),
+      payload: jsonEncode({'hostId': hostId, 'paneId': paneId}),
     );
   }
 
@@ -181,10 +274,7 @@ class AndroidNotificationService implements NotificationBackend {
       if (!supported && !canCheck) return false;
       return await _localAuth.authenticate(
         localizedReason: reason,
-        options: const AuthenticationOptions(
-          stickyAuth: true,
-          biometricOnly: false,
-        ),
+        options: const AuthenticationOptions(stickyAuth: true, biometricOnly: false),
       );
     } catch (_) {
       // Fail closed when user enabled biometric approval lock.
@@ -201,7 +291,16 @@ class NoopNotificationService implements NotificationBackend {
   Future<void> init(NotificationActionHandler onAction) async {}
 
   @override
+  Future<bool> requestPermission() async => true;
+
+  @override
+  Future<void> showTestAlert() async => sentAlerts.add('test');
+
+  @override
   Future<void> showApprovalAlert({
+    required String hostId,
+    String? promptId,
+    bool quickActions = false,
     required int paneId,
     required String project,
     required String agent,
@@ -212,6 +311,8 @@ class NoopNotificationService implements NotificationBackend {
 
   @override
   Future<void> showRateLimitAlert({
+    required String hostId,
+    required int limitReset,
     required int paneId,
     required String project,
     required String fromProfile,
@@ -223,6 +324,7 @@ class NoopNotificationService implements NotificationBackend {
 
   @override
   Future<void> showFailedAlert({
+    required String hostId,
     required int paneId,
     required String project,
     required String title,

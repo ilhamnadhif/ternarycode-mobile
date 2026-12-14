@@ -21,20 +21,12 @@ Future<void> showApkUpdateSheet({
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => _ApkUpdateSheetBody(
-      updater: updater,
-      release: release,
-      onToast: onToast,
-    ),
+    builder: (_) => _ApkUpdateSheetBody(updater: updater, release: release, onToast: onToast),
   );
 }
 
 class _ApkUpdateSheetBody extends StatefulWidget {
-  const _ApkUpdateSheetBody({
-    required this.updater,
-    required this.release,
-    required this.onToast,
-  });
+  const _ApkUpdateSheetBody({required this.updater, required this.release, required this.onToast});
 
   final ApkUpdater updater;
   final ApkReleaseInfo release;
@@ -146,200 +138,194 @@ class _ApkUpdateSheetBodyState extends State<_ApkUpdateSheetBody> {
     final c = context.slate;
     final r = widget.release;
     final bottomPad = MediaQuery.of(context).padding.bottom;
-    final sizeStr =
-        r.apkSizeBytes != null ? _formatBytes(r.apkSizeBytes!) : null;
+    final sizeStr = r.apkSizeBytes != null ? _formatBytes(r.apkSizeBytes!) : null;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: c.overlay,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-        border: Border(top: BorderSide(color: c.lineStrong)),
-      ),
-      padding: EdgeInsets.fromLTRB(16, 10, 16, 18 + bottomPad),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: c.lineStrong,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  r.hasUpdate ? 'Update available' : 'TernaryCode Mobile',
-                  style: SlateTypography.title(c, size: 16),
+    return SingleChildScrollView(
+      child: Container(
+        decoration: BoxDecoration(
+          color: c.overlay,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          border: Border(top: BorderSide(color: c.lineStrong)),
+        ),
+        padding: EdgeInsets.fromLTRB(16, 10, 16, 18 + bottomPad),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: c.lineStrong,
+                  borderRadius: BorderRadius.circular(2),
                 ),
               ),
-              SlateTag(
-                label: r.hasUpdate
-                    ? 'v${r.currentVersion} -> v${r.latestVersion}'
-                    : 'v${r.currentVersion}',
-                fg: r.hasUpdate ? c.accentText : c.done,
-                bg: r.hasUpdate ? c.accentTint : c.doneTint,
-              ),
-              const SizedBox(width: 8),
-              SlateIconButton(
-                icon: PhosphorIconsRegular.x,
-                small: true,
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          SlateCard(
-            padding: const EdgeInsets.all(13),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            ),
+            const SizedBox(height: 12),
+            Row(
               children: [
-                Row(
-                  children: [
-                    Icon(
-                      r.hasUpdate
-                          ? PhosphorIconsRegular.arrowCircleDown
-                          : PhosphorIconsFill.checkCircle,
-                      size: 16,
-                      color: r.hasUpdate ? c.accentText : c.done,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
+                Expanded(
+                  child: Text(
+                    r.hasUpdate ? 'Update available' : 'TernaryCode Mobile',
+                    style: SlateTypography.title(c, size: 16),
+                  ),
+                ),
+                SlateTag(
+                  label: r.hasUpdate
+                      ? 'v${r.currentVersion} -> v${r.latestVersion}'
+                      : 'v${r.currentVersion}',
+                  fg: r.hasUpdate ? c.accentText : c.done,
+                  bg: r.hasUpdate ? c.accentTint : c.doneTint,
+                ),
+                const SizedBox(width: 8),
+                SlateIconButton(
+                  icon: PhosphorIconsRegular.x,
+                  small: true,
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+
+            SlateCard(
+              padding: const EdgeInsets.all(13),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
                         r.hasUpdate
-                            ? (r.assetName ?? 'v${r.latestVersion} APK')
-                            : (r.statusMessage ??
-                                'You are on the latest release'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: SlateTypography.body(c, weight: FontWeight.w500),
+                            ? PhosphorIconsRegular.arrowCircleDown
+                            : PhosphorIconsFill.checkCircle,
+                        size: 16,
+                        color: r.hasUpdate ? c.accentText : c.done,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          r.hasUpdate
+                              ? (r.assetName ?? 'v${r.latestVersion} APK')
+                              : (r.statusMessage ?? 'You are on the latest release'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: SlateTypography.body(c, weight: FontWeight.w500),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    [
+                      ?r.matchedAbi,
+                      ?sizeStr,
+                      if (r.checksumsUrl != null) 'SHA-256 verified',
+                    ].join(' · '),
+                    style: SlateTypography.data(c),
+                  ),
+                  if (r.releaseNotes.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      constraints: const BoxConstraints(maxHeight: 140),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: c.inset,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: c.lineSubtle),
+                      ),
+                      child: SingleChildScrollView(
+                        child: Text(r.releaseNotes, style: SlateTypography.body2(c)),
                       ),
                     ),
                   ],
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  [
-                    ?r.matchedAbi,
-                    ?sizeStr,
-                    if (r.checksumsUrl != null) 'SHA-256 verified',
-                  ].join(' · '),
-                  style: SlateTypography.data(c),
-                ),
-                if (r.releaseNotes.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    width: double.infinity,
-                    constraints: const BoxConstraints(maxHeight: 140),
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: c.inset,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: c.lineSubtle),
-                    ),
-                    child: SingleChildScrollView(
-                      child: Text(
-                        r.releaseNotes,
-                        style: SlateTypography.body2(c),
+                ],
+              ),
+            ),
+
+            if (_progress != null) ...[
+              const SizedBox(height: 12),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        _progress!.stage == 'verifying'
+                            ? 'Verifying SHA-256 signature…'
+                            : _progress!.stage == 'installing'
+                            ? 'Launching Android installer…'
+                            : 'Downloading APK…',
+                        style: SlateTypography.data(c, color: c.text2),
                       ),
+                      const Spacer(),
+                      if (_progress!.fraction != null)
+                        Text(
+                          '${(_progress!.fraction! * 100).round()}% · ${_formatBytes(_progress!.receivedBytes)}',
+                          style: SlateTypography.data(c, color: c.accentText),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(3),
+                    child: LinearProgressIndicator(
+                      value: _progress!.stage == 'downloading' ? _progress!.fraction : null,
+                      minHeight: 5,
+                      backgroundColor: c.active,
+                      color: c.accent,
                     ),
                   ),
                 ],
-              ],
-            ),
-          ),
+              ),
+            ],
 
-          if (_progress != null) ...[
-            const SizedBox(height: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      _progress!.stage == 'verifying'
-                          ? 'Verifying SHA-256 signature…'
-                          : _progress!.stage == 'installing'
-                              ? 'Launching Android installer…'
-                              : 'Downloading APK…',
-                      style: SlateTypography.data(c, color: c.text2),
-                    ),
-                    const Spacer(),
-                    if (_progress!.fraction != null)
-                      Text(
-                        '${(_progress!.fraction! * 100).round()}% · ${_formatBytes(_progress!.receivedBytes)}',
-                        style: SlateTypography.data(c, color: c.accentText),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(3),
-                  child: LinearProgressIndicator(
-                    value: _progress!.stage == 'downloading'
-                        ? _progress!.fraction
-                        : null,
-                    minHeight: 5,
-                    backgroundColor: c.active,
-                    color: c.accent,
-                  ),
-                ),
-              ],
-            ),
-          ],
+            if (_needsInstallPermission) ...[
+              const SizedBox(height: 12),
+              SlateNotice(
+                status: 'needs_input',
+                leading: Icon(PhosphorIconsRegular.shieldCheck, size: 16, color: c.input),
+                title: 'Allow installs from TernaryCode',
+                body:
+                    'Enable "Install unknown apps" in the Android Settings screen that opened, then tap Install APK below.',
+              ),
+            ],
 
-          if (_needsInstallPermission) ...[
-            const SizedBox(height: 12),
-            SlateNotice(
-              status: 'needs_input',
-              leading: Icon(PhosphorIconsRegular.shieldCheck,
-                  size: 16, color: c.input),
-              title: 'Allow installs from TernaryCode',
-              body:
-                  'Enable "Install unknown apps" in the Android Settings screen that opened, then tap Install APK below.',
-            ),
-          ],
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              SlateNotice(
+                status: 'failed',
+                leading: Icon(PhosphorIconsFill.xCircle, size: 16, color: c.failed),
+                title: 'Update error',
+                body: _error!,
+              ),
+            ],
 
-          if (_error != null) ...[
-            const SizedBox(height: 12),
-            SlateNotice(
-              status: 'failed',
-              leading: Icon(PhosphorIconsFill.xCircle, size: 16, color: c.failed),
-              title: 'Update error',
-              body: _error!,
-            ),
-          ],
-
-          const SizedBox(height: 14),
-          if (r.hasUpdate && r.apkDownloadUrl != null) ...[
+            const SizedBox(height: 14),
+            if (r.hasUpdate && r.apkDownloadUrl != null) ...[
+              SlateButton(
+                label: _downloadedFile != null
+                    ? 'Install v${r.latestVersion} APK'
+                    : 'Download & Install v${r.latestVersion}',
+                icon: PhosphorIconsRegular.downloadSimple,
+                variant: SlateButtonVariant.primary,
+                expanded: true,
+                busy: _busy,
+                onPressed: _downloadAndInstall,
+              ),
+              const SizedBox(height: 8),
+            ],
             SlateButton(
-              label: _downloadedFile != null
-                  ? 'Install v${r.latestVersion} APK'
-                  : 'Download & Install v${r.latestVersion}',
-              icon: PhosphorIconsRegular.downloadSimple,
-              variant: SlateButtonVariant.primary,
+              label: 'View release on GitHub',
+              icon: PhosphorIconsRegular.arrowSquareOut,
+              variant: SlateButtonVariant.secondary,
+              height: 40,
               expanded: true,
-              busy: _busy,
-              onPressed: _downloadAndInstall,
+              onPressed: _openGithub,
             ),
-            const SizedBox(height: 8),
           ],
-          SlateButton(
-            label: 'View release on GitHub',
-            icon: PhosphorIconsRegular.arrowSquareOut,
-            variant: SlateButtonVariant.secondary,
-            height: 40,
-            expanded: true,
-            onPressed: _openGithub,
-          ),
-        ],
+        ),
       ),
     );
   }

@@ -67,7 +67,8 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     BuildContext context,
     CompanionPane pane,
   ) async {
-    final busy = pane.status == 'running' || pane.status == 'needs_input';
+    final busy = pane.status == 'running' || pane.status == 'needs_input' || pane.prompt != null;
+    final epoch = widget.controller.hostEpoch;
     if (!busy) {
       await widget.controller.closePane(pane);
       return;
@@ -108,7 +109,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
         ],
       ),
     );
-    if (ok == true) {
+    if (ok == true && mounted && epoch == widget.controller.hostEpoch) {
       await widget.controller.closePane(pane);
     }
   }
@@ -222,6 +223,8 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       if (query.isEmpty) return true;
       return p.projectName.toLowerCase().contains(query) ||
           p.label.toLowerCase().contains(query) ||
+          (p.activity?.model?.toLowerCase().contains(query) ?? false) ||
+          (p.provider?.toLowerCase().contains(query) ?? false) ||
           (p.task?.toLowerCase().contains(query) ?? false) ||
           (p.profile?.toLowerCase().contains(query) ?? false) ||
           (p.branch?.toLowerCase().contains(query) ?? false);
@@ -319,7 +322,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     // Sort active projects by highest urgency (Needs input / Rate limit / Running / Done / Idle).
     int paneRank(CompanionPane p) {
       if (p.rateLimit != null) return 0;
-      switch (p.status) {
+      switch (p.effectiveStatus) {
         case 'needs_input':
           return 1;
         case 'failed':
@@ -416,7 +419,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
           Expanded(
             child: tree.activeNodes.isEmpty && tree.idleProjects.isEmpty
                 ? Center(
-                    child: Column(
+                    child: SingleChildScrollView(child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(PhosphorIconsRegular.squaresFour,
@@ -429,9 +432,10 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                           style: SlateTypography.body2(c),
                         ),
                       ],
-                    ),
+                    )),
                   )
                 : ListView(
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: const EdgeInsets.only(bottom: 24),
                     children: [
                       // ── Section 1: ACTIVE (projects → worktrees → live agents) ──
@@ -681,9 +685,9 @@ class _ActiveProjectTreeBlock extends StatelessWidget {
   Color _folderDotColor(SlateColors c) {
     final panes = node.allPanes.toList();
     if (panes.any((p) => p.rateLimit != null)) return c.limited;
-    if (panes.any((p) => p.status == 'needs_input')) return c.input;
+    if (panes.any((p) => p.effectiveStatus == 'needs_input')) return c.input;
     if (panes.any((p) => p.status == 'failed')) return c.failed;
-    if (panes.any((p) => p.status == 'running')) return c.running;
+    if (panes.any((p) => p.effectiveStatus == 'running')) return c.running;
     if (panes.any((p) => p.status == 'done')) return c.done;
     return c.text3;
   }
@@ -963,8 +967,10 @@ class _LiveAgentLeafRow extends StatelessWidget {
     final c = context.slate;
     final hasTask = pane.task != null && pane.task!.trim().isNotEmpty;
     final subParts = <String>[
-      if (hasTask) pane.label,
-      if (pane.profile != null && pane.profile!.isNotEmpty) pane.profile!,
+      if (pane.profile != null && pane.profile!.isNotEmpty)
+        pane.profile!
+      else if (hasTask)
+        pane.label,
     ];
 
     return Padding(
@@ -977,12 +983,12 @@ class _LiveAgentLeafRow extends StatelessWidget {
           child: Ink(
             padding: const EdgeInsets.fromLTRB(7, 6, 4, 6),
             decoration: BoxDecoration(
-              color: selected ? c.selected : Colors.transparent,
+              color: selected ? c.accentTint : Colors.transparent,
               borderRadius: BorderRadius.circular(8),
             ),
             child: Row(
               children: [
-                AgentTile(agent: pane.agentKey, size: 22),
+                AgentTile(agent: pane.agentKey, size: 26),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(
@@ -991,27 +997,26 @@ class _LiveAgentLeafRow extends StatelessWidget {
                     children: [
                       Text(
                         pane.displayTitle,
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: SlateTypography.body(
                           c,
                           weight: selected ? FontWeight.w600 : FontWeight.w500,
                         ).copyWith(fontSize: 12.5),
                       ),
-                      if (subParts.isNotEmpty)
-                        Text(
-                          subParts.join(' · '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: SlateTypography.data(c, size: 10.5),
-                        ),
+                      const SizedBox(height: 4),
+                      Row(children: [
+                        StatusGlyph(status: pane.effectiveStatus, size: 12),
+                        const SizedBox(width: 4),
+                        Flexible(child: Text(
+                          [pane.effectiveStatusLabel, ...subParts].join(' · '),
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: SlateTypography.data(c, size: 11,
+                            color: c.statusTone(pane.effectiveStatus).$1),
+                        )),
+                      ]),
                     ],
                   ),
-                ),
-                const SizedBox(width: 6),
-                StatusPill(
-                  status: pane.effectiveStatus,
-                  label: pane.effectiveStatusLabel,
                 ),
                 const SizedBox(width: 2),
                 Tooltip(
@@ -1020,10 +1025,10 @@ class _LiveAgentLeafRow extends StatelessWidget {
                     onTap: onClose,
                     borderRadius: BorderRadius.circular(6),
                     child: Padding(
-                      padding: const EdgeInsets.all(5),
+                      padding: const EdgeInsets.all(16),
                       child: Icon(
                         PhosphorIconsRegular.x,
-                        size: 13,
+                        size: 16,
                         color: c.text3,
                       ),
                     ),
@@ -1170,11 +1175,11 @@ class _InlinePlusButton extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(6),
           child: Padding(
-            padding: const EdgeInsets.all(5),
+            padding: const EdgeInsets.all(15),
             child: Icon(
               PhosphorIconsRegular.plus,
-              size: 14,
-              color: c.text2,
+              size: 18,
+              color: c.accentText,
             ),
           ),
         ),

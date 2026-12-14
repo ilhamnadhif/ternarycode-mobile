@@ -23,11 +23,8 @@ Future<void> showSpawnAgentSheet({
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => _SpawnAgentBody(
-      controller: controller,
-      project: project,
-      initialWorktree: initialWorktree,
-    ),
+    builder: (_) =>
+        _SpawnAgentBody(controller: controller, project: project, initialWorktree: initialWorktree),
   );
 }
 
@@ -39,11 +36,7 @@ class _AgentOption {
 }
 
 class _SpawnAgentBody extends StatefulWidget {
-  const _SpawnAgentBody({
-    required this.controller,
-    required this.project,
-    this.initialWorktree,
-  });
+  const _SpawnAgentBody({required this.controller, required this.project, this.initialWorktree});
 
   final AppController controller;
   final CompanionProject project;
@@ -57,6 +50,7 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
   static const List<_AgentOption> _agents = [
     _AgentOption('claude', 'Claude Code', true),
     _AgentOption('codex', 'Codex', true),
+    _AgentOption('devin', 'Devin CLI', true),
     _AgentOption('antigravity', 'Antigravity', true),
     _AgentOption('opencode', 'OpenCode', false),
     _AgentOption('gemini', 'Gemini CLI', false),
@@ -64,29 +58,30 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
   ];
 
   String _selectedAgent = 'claude';
-  String? _selectedProfileId; // null = Auto (best healthy account)
+  String? _selectedProfileId; // null = let the desktop choose
   int? _selectedWorktreeId; // null = root project folder
   bool _starting = false;
+  late final int _hostEpoch;
 
   @override
   void initState() {
     super.initState();
-    _selectedWorktreeId =
-        (widget.initialWorktree != null && widget.initialWorktree!.id > 0)
-            ? widget.initialWorktree!.id
-            : null;
+    _hostEpoch = widget.controller.hostEpoch;
+    _selectedWorktreeId = (widget.initialWorktree != null && widget.initialWorktree!.id > 0)
+        ? widget.initialWorktree!.id
+        : null;
     // Ask desktop to scan fresh historical sessions for this project + worktrees.
     unawaited(widget.controller.refreshProjectSessions(widget.project.id));
   }
 
-  _AgentOption get _activeOption =>
-      _agents.firstWhere((a) => a.slug == _selectedAgent);
+  _AgentOption get _activeOption => _agents.firstWhere((a) => a.slug == _selectedAgent);
 
-  CompanionProject _liveProject() {
+  CompanionProject? _liveProject() {
+    if (_hostEpoch != widget.controller.hostEpoch) return null;
     for (final p in widget.controller.snapshot.projects) {
       if (p.id == widget.project.id) return p;
     }
-    return widget.project;
+    return null;
   }
 
   CompanionWorktree? _liveWorktree(CompanionProject project) {
@@ -100,15 +95,12 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
   List<CompanionProfile> _matchingProfiles() {
     if (!_activeOption.supportsProfiles) return const [];
     return widget.controller.snapshot.profiles
-        .where((p) => p.enabled && p.agentKey == _selectedAgent)
+        .where((p) => p.ready && p.agentKey == _selectedAgent)
         .toList();
   }
 
-  Future<void> _startNew(
-    CompanionProject project,
-    CompanionWorktree? worktree,
-  ) async {
-    if (_starting) return;
+  Future<void> _startNew(CompanionProject project, CompanionWorktree? worktree) async {
+    if (_starting || _hostEpoch != widget.controller.hostEpoch) return;
     setState(() => _starting = true);
     Navigator.of(context).pop();
     await widget.controller.spawnAgent(
@@ -124,12 +116,15 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
     CompanionWorktree? worktree,
     CompanionSession session,
   ) async {
-    if (_starting) return;
+    if (_starting || _hostEpoch != widget.controller.hostEpoch) return;
+    if (_selectedProfileId != null && !_matchingProfiles().any((p) => p.id == _selectedProfileId)) {
+      widget.controller.showToast('Choose an available account first.');
+      return;
+    }
     setState(() => _starting = true);
     Navigator.of(context).pop();
     if (session.livePane != null &&
-        widget.controller.snapshot.panes
-            .any((p) => p.id == session.livePane)) {
+        widget.controller.snapshot.panes.any((p) => p.id == session.livePane)) {
       widget.controller.focusPane(session.livePane!);
       return;
     }
@@ -151,29 +146,47 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
       listenable: widget.controller,
       builder: (context, _) {
         final project = _liveProject();
-        final worktree = _liveWorktree(project);
+        final worktree = project == null ? null : _liveWorktree(project);
+        if (project == null || (_selectedWorktreeId != null && worktree == null)) {
+          return Material(
+            color: c.overlay,
+            child: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'This project or worktree is no longer available.',
+                      style: SlateTypography.body(c),
+                    ),
+                    TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
         final profiles = _matchingProfiles();
-        final allTargetSessions =
-            worktree != null ? worktree.sessions : project.sessions;
+        final staleAccount =
+            _selectedProfileId != null && !profiles.any((p) => p.id == _selectedProfileId);
+        final allTargetSessions = worktree != null ? worktree.sessions : project.sessions;
         final agentSessions = _selectedAgent == 'shell'
             ? const <CompanionSession>[]
-            : allTargetSessions
-                .where((s) => AgentTile.normalizeAgent(s.agent) == _selectedAgent)
-                .toList();
+            : allTargetSessions.where((s) => s.agentKey == _selectedAgent).toList();
 
         final subtitle = worktree != null
             ? '${project.name} › ${worktree.name}${worktree.branch.isNotEmpty ? ' · ${worktree.branch}' : ''}'
             : (project.branch != null && project.branch!.isNotEmpty
-                ? '${project.name} · ${project.branch}'
-                : project.name);
+                  ? '${project.name} · ${project.branch}'
+                  : project.name);
 
         return ConstrainedBox(
           constraints: BoxConstraints(maxHeight: maxH),
           child: Container(
             decoration: BoxDecoration(
               color: c.overlay,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(20)),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
               border: Border(top: BorderSide(color: c.lineStrong)),
             ),
             padding: EdgeInsets.fromLTRB(16, 10, 16, 16 + bottomPad),
@@ -202,10 +215,7 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            'New agent',
-                            style: SlateTypography.title(c, size: 16),
-                          ),
+                          Text('New agent', style: SlateTypography.title(c, size: 16)),
                           Text(
                             subtitle,
                             maxLines: 1,
@@ -217,6 +227,7 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
                     ),
                     SlateIconButton(
                       icon: PhosphorIconsRegular.x,
+                      tooltip: 'Close agent picker',
                       small: true,
                       onPressed: () => Navigator.of(context).pop(),
                     ),
@@ -235,7 +246,7 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
                           const SlateSectionLabel('Workspace'),
                           const SizedBox(height: 7),
                           SizedBox(
-                            height: 32,
+                            height: 48,
                             child: ListView(
                               scrollDirection: Axis.horizontal,
                               children: [
@@ -243,8 +254,7 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
                                   icon: PhosphorIconsFill.folderSimple,
                                   label: project.branch ?? project.name,
                                   selected: worktree == null,
-                                  onTap: () => setState(
-                                      () => _selectedWorktreeId = null),
+                                  onTap: () => setState(() => _selectedWorktreeId = null),
                                 ),
                                 for (final wt in project.worktrees) ...[
                                   const SizedBox(width: 6),
@@ -252,11 +262,9 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
                                     icon: PhosphorIconsRegular.gitFork,
                                     label: wt.name,
                                     badge: wt.merged ? 'merged' : null,
-                                    selected: worktree?.id == wt.id &&
-                                        wt.id > 0,
+                                    selected: worktree?.id == wt.id && wt.id > 0,
                                     onTap: wt.id > 0
-                                        ? () => setState(
-                                            () => _selectedWorktreeId = wt.id)
+                                        ? () => setState(() => _selectedWorktreeId = wt.id)
                                         : null,
                                   ),
                                 ],
@@ -270,116 +278,124 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
                         const SlateSectionLabel('Agent'),
                         const SizedBox(height: 8),
                         GridView.count(
-                          crossAxisCount: 2,
+                          padding: EdgeInsets.zero,
+                          crossAxisCount: MediaQuery.sizeOf(context).width >= 600
+                              ? 3
+                              : MediaQuery.sizeOf(context).width < 355 &&
+                                    MediaQuery.textScalerOf(context).scale(12) > 15
+                              ? 1
+                              : 2,
                           shrinkWrap: true,
                           physics: const NeverScrollableScrollPhysics(),
                           mainAxisSpacing: 8,
                           crossAxisSpacing: 8,
-                          childAspectRatio: 3.35,
+                          mainAxisExtent: 50,
                           children: [
                             for (final opt in _agents)
-                              Builder(builder: (_) {
-                                final on = _selectedAgent == opt.slug;
-                                final count = opt.slug == 'shell'
-                                    ? 0
-                                    : allTargetSessions
-                                        .where((s) =>
-                                            AgentTile.normalizeAgent(s.agent) ==
-                                            opt.slug)
-                                        .length;
-                                return Material(
-                                  color: Colors.transparent,
-                                  child: InkWell(
-                                    onTap: () {
-                                      setState(() {
-                                        _selectedAgent = opt.slug;
-                                        _selectedProfileId = null;
-                                      });
-                                    },
-                                    borderRadius: BorderRadius.circular(10),
-                                    child: Ink(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 10),
-                                      decoration: BoxDecoration(
-                                        color: on ? c.accentTint : c.raised,
+                              Builder(
+                                builder: (_) {
+                                  final on = _selectedAgent == opt.slug;
+                                  final count = opt.slug == 'shell'
+                                      ? 0
+                                      : allTargetSessions
+                                            .where((s) => s.agentKey == opt.slug)
+                                            .length;
+                                  return Semantics(
+                                    button: true,
+                                    selected: on,
+                                    child: Material(
+                                      color: Colors.transparent,
+                                      child: InkWell(
+                                        onTap: () {
+                                          setState(() {
+                                            _selectedAgent = opt.slug;
+                                            _selectedProfileId = null;
+                                          });
+                                        },
                                         borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(
-                                          color: on ? c.accent : c.lineSubtle,
-                                        ),
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          AgentTile(agent: opt.slug, size: 22),
-                                          const SizedBox(width: 8),
-                                          Expanded(
-                                            child: Text(
-                                              opt.label,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: SlateTypography.body(
-                                                c,
-                                                weight: on
-                                                    ? FontWeight.w600
-                                                    : FontWeight.w500,
-                                              ).copyWith(
-                                                fontSize: 12.5,
-                                                color: on ? c.text : c.text2,
-                                              ),
-                                            ),
+                                        child: Ink(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                                          decoration: BoxDecoration(
+                                            color: on ? c.accentTint : c.raised,
+                                            borderRadius: BorderRadius.circular(10),
+                                            border: Border.all(color: on ? c.accent : c.lineSubtle),
                                           ),
-                                          if (count > 0) ...[
-                                            const SizedBox(width: 4),
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 5,
-                                                      vertical: 1.5),
-                                              decoration: BoxDecoration(
-                                                color: on
-                                                    ? c.accent
-                                                        .withValues(alpha: 0.18)
-                                                    : c.hover,
-                                                borderRadius:
-                                                    BorderRadius.circular(5),
-                                              ),
-                                              child: Text(
-                                                '$count',
-                                                style: SlateTypography.data(
-                                                  c,
-                                                  size: 10,
-                                                  weight: FontWeight.w600,
-                                                  color: on
-                                                      ? c.accentText
-                                                      : c.text3,
+                                          child: Row(
+                                            children: [
+                                              AgentTile(agent: opt.slug, size: 22),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  opt.label,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style:
+                                                      SlateTypography.body(
+                                                        c,
+                                                        weight: on
+                                                            ? FontWeight.w600
+                                                            : FontWeight.w500,
+                                                      ).copyWith(
+                                                        fontSize: 12.5,
+                                                        color: on ? c.text : c.text2,
+                                                      ),
                                                 ),
                                               ),
-                                            ),
-                                          ],
-                                        ],
+                                              if (count > 0) ...[
+                                                const SizedBox(width: 4),
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(
+                                                    horizontal: 5,
+                                                    vertical: 1.5,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: on
+                                                        ? c.accent.withValues(alpha: 0.18)
+                                                        : c.hover,
+                                                    borderRadius: BorderRadius.circular(5),
+                                                  ),
+                                                  child: Text(
+                                                    '$count',
+                                                    style: SlateTypography.data(
+                                                      c,
+                                                      size: 10,
+                                                      weight: FontWeight.w600,
+                                                      color: on ? c.accentText : c.text3,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                );
-                              }),
+                                  );
+                                },
+                              ),
                           ],
                         ),
 
                         // ── Account Profile Picker ──
+                        if (staleAccount)
+                          TextButton(
+                            onPressed: () => setState(() => _selectedProfileId = null),
+                            child: const Text('Account unavailable. Switch to Auto'),
+                          ),
                         if (profiles.isNotEmpty) ...[
                           const SizedBox(height: 14),
                           const SlateSectionLabel('Account'),
                           const SizedBox(height: 8),
                           SizedBox(
-                            height: 34,
+                            height: 48,
                             child: ListView(
                               scrollDirection: Axis.horizontal,
                               children: [
                                 _ProfileChip(
                                   label: 'Auto',
-                                  detail: 'best healthy',
+                                  detail: 'desktop default',
                                   selected: _selectedProfileId == null,
-                                  onTap: () => setState(
-                                      () => _selectedProfileId = null),
+                                  onTap: () => setState(() => _selectedProfileId = null),
                                 ),
                                 for (final pr in profiles) ...[
                                   const SizedBox(width: 6),
@@ -388,12 +404,11 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
                                     detail: pr.state == 'rate_limited'
                                         ? 'limited'
                                         : pr.window5h?.usedPct != null
-                                            ? '${pr.window5h!.usedPct!.round()}%'
-                                            : pr.statusPillLabel.toLowerCase(),
+                                        ? '${pr.window5h!.usedPct!.round()}%'
+                                        : pr.statusPillLabel.toLowerCase(),
                                     warn: pr.state == 'rate_limited',
                                     selected: _selectedProfileId == pr.id,
-                                    onTap: () => setState(
-                                        () => _selectedProfileId = pr.id),
+                                    onTap: () => setState(() => _selectedProfileId = pr.id),
                                   ),
                                 ],
                               ],
@@ -411,7 +426,7 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
                           variant: SlateButtonVariant.primary,
                           expanded: true,
                           busy: _starting,
-                          onPressed: () => _startNew(project, worktree),
+                          onPressed: staleAccount ? null : () => _startNew(project, worktree),
                         ),
 
                         // ── Resume Session History ──
@@ -427,17 +442,13 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
                                 ),
                               ),
                               if (agentSessions.isNotEmpty)
-                                Text(
-                                  'Tap to continue',
-                                  style: SlateTypography.data(c, size: 10.5),
-                                ),
+                                Text('Tap to continue', style: SlateTypography.data(c, size: 10.5)),
                             ],
                           ),
                           const SizedBox(height: 8),
                           if (agentSessions.isEmpty)
                             Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 14),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
                               decoration: BoxDecoration(
                                 color: c.sheet,
                                 borderRadius: BorderRadius.circular(10),
@@ -464,18 +475,12 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
                             SlateCard(
                               child: Column(
                                 children: [
-                                  for (var i = 0;
-                                      i < agentSessions.length;
-                                      i++)
+                                  for (var i = 0; i < agentSessions.length; i++)
                                     _SessionHistoryRow(
                                       session: agentSessions[i],
                                       fallbackAgentLabel: _activeOption.label,
                                       showTopDivider: i > 0,
-                                      onTap: () => _resume(
-                                        project,
-                                        worktree,
-                                        agentSessions[i],
-                                      ),
+                                      onTap: () => _resume(project, worktree, agentSessions[i]),
                                     ),
                                 ],
                               ),
@@ -526,23 +531,14 @@ class _SessionHistoryRow extends StatelessWidget {
         session.title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: SlateTypography.body(c, weight: FontWeight.w500)
-            .copyWith(fontSize: 12.5),
+        style: SlateTypography.body(c, weight: FontWeight.w500).copyWith(fontSize: 12.5),
       ),
       monoSubtitle: subParts.join(' · '),
       trailing: session.livePane != null
           ? const SlateTag(label: 'Live')
           : session.canResume
-              ? SlateGoButton(
-                  label: 'Resume',
-                  icon: PhosphorIconsRegular.arrowClockwise,
-                  onTap: onTap,
-                )
-              : StatusGlyph(
-                  status: session.status,
-                  size: 12,
-                  animate: false,
-                ),
+          ? SlateGoButton(label: 'Resume', icon: PhosphorIconsRegular.arrowClockwise, onTap: onTap)
+          : StatusGlyph(status: session.status, size: 12, animate: false),
       onTap: (session.livePane != null || session.canResume) ? onTap : null,
     );
   }
@@ -576,18 +572,12 @@ class _TargetChip extends StatelessWidget {
           decoration: BoxDecoration(
             color: selected ? c.accentTint : c.raised,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: selected ? c.accent : c.lineSubtle,
-            ),
+            border: Border.all(color: selected ? c.accent : c.lineSubtle),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                icon,
-                size: 13,
-                color: selected ? c.accentText : c.text2,
-              ),
+              Icon(icon, size: 13, color: selected ? c.accentText : c.text2),
               const SizedBox(width: 6),
               Text(
                 label,
@@ -602,12 +592,7 @@ class _TargetChip extends StatelessWidget {
                 const SizedBox(width: 5),
                 Text(
                   badge!,
-                  style: SlateTypography.data(
-                    c,
-                    size: 10,
-                    weight: FontWeight.w600,
-                    color: c.done,
-                  ),
+                  style: SlateTypography.data(c, size: 10, weight: FontWeight.w600, color: c.done),
                 ),
               ],
             ],
@@ -646,9 +631,7 @@ class _ProfileChip extends StatelessWidget {
           decoration: BoxDecoration(
             color: selected ? c.accentTint : c.raised,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: selected ? c.accent : c.lineSubtle,
-            ),
+            border: Border.all(color: selected ? c.accent : c.lineSubtle),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -665,11 +648,7 @@ class _ProfileChip extends StatelessWidget {
               const SizedBox(width: 6),
               Text(
                 detail,
-                style: SlateTypography.data(
-                  c,
-                  size: 10.5,
-                  color: warn ? c.limited : c.text3,
-                ),
+                style: SlateTypography.data(c, size: 10.5, color: warn ? c.limited : c.text3),
               ),
             ],
           ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
+import '../models/host_models.dart';
 import '../state/app_controller.dart';
 import '../theme/slate_theme.dart';
 import '../theme/slate_tokens.dart';
@@ -32,6 +33,18 @@ class _ManualPairScreenState extends State<ManualPairScreen> {
   late final TextEditingController _nameCtrl;
   bool _submitting = false;
   String? _error;
+  String? _lanHint;
+
+  void _readLink(String value) {
+    _lanHint = null;
+    final qr = ParsedPairingQr.tryParse(value);
+    if (qr == null) return;
+    _lanHint = qr.lanUrl;
+    _urlCtrl.value = TextEditingValue(text: qr.baseUrl,
+        selection: TextSelection.collapsed(offset: qr.baseUrl.length));
+    _codeCtrl.text = qr.code;
+    setState(() => _error = null);
+  }
 
   @override
   void initState() {
@@ -51,6 +64,7 @@ class _ManualPairScreenState extends State<ManualPairScreen> {
 
   Future<void> _submit() async {
     if (_submitting) return;
+    FocusScope.of(context).unfocus();
     setState(() {
       _submitting = true;
       _error = null;
@@ -59,6 +73,7 @@ class _ManualPairScreenState extends State<ManualPairScreen> {
       rawUrl: _urlCtrl.text,
       code: _codeCtrl.text,
       deviceName: _nameCtrl.text,
+      lanUrl: _lanHint,
     );
     if (!mounted) return;
     if (err == null) {
@@ -103,10 +118,14 @@ class _ManualPairScreenState extends State<ManualPairScreen> {
                   ),
                   const SizedBox(height: 18),
 
-                  _FieldLabel('Host address (LAN or tunnel)'),
+                  Text('Paste a pairing link to fill both fields, or enter the address and code from Settings → Phone.',
+                    style: SlateTypography.body(c).copyWith(color: c.text2)),
+                  const SizedBox(height: 18),
+                  _FieldLabel('Computer address or pairing link'),
                   SlateTextField(
                     controller: _urlCtrl,
-                    hint: 'http://192.168.1.5:7890 or https://tc.example.com',
+                    hint: 'http://192.168.1.5:7890',
+                    onChanged: _readLink,
                     prefixIcon: PhosphorIconsRegular.globe,
                     mono: true,
                     keyboardType: TextInputType.url,
@@ -118,6 +137,9 @@ class _ManualPairScreenState extends State<ManualPairScreen> {
                   SlateTextField(
                     controller: _codeCtrl,
                     hint: 'XXXX-XXXX-XXXX',
+                    onChanged: (_) {
+                      if (_error != null) setState(() => _error = null);
+                    },
                     prefixIcon: PhosphorIconsRegular.key,
                     mono: true,
                     error: _error != null,
@@ -233,6 +255,7 @@ class _ManualPairScreenState extends State<ManualPairScreen> {
                                   trailing: SlateGoButton(
                                     label: 'Use',
                                     onTap: () {
+                                      _lanHint = null;
                                       _urlCtrl.text = discovered[i].baseUrl;
                                       widget.controller.showToast(
                                         'Filled ${discovered[i].baseUrl}',

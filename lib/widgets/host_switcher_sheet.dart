@@ -15,19 +15,14 @@ Future<void> showHostSwitcherSheet({
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => _HostSwitcherBody(
-      controller: controller,
-      onPairAnother: onPairAnother,
-    ),
+    builder: (_) => _HostSwitcherBody(controller: controller, onPairAnother: onPairAnother),
   );
 }
 
 class _HostSwitcherBody extends StatelessWidget {
-  const _HostSwitcherBody({
-    required this.controller,
-    required this.onPairAnother,
-  });
+  const _HostSwitcherBody({required this.controller, required this.onPairAnother});
 
   final AppController controller;
   final VoidCallback onPairAnother;
@@ -41,105 +36,109 @@ class _HostSwitcherBody extends StatelessWidget {
       listenable: controller,
       builder: (context, _) {
         final activeId = controller.activeHost?.id;
-        return Container(
-      decoration: BoxDecoration(
-        color: c.overlay,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-        border: Border(top: BorderSide(color: c.lineStrong)),
-      ),
-      padding: EdgeInsets.fromLTRB(16, 10, 16, 18 + bottomPad),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: c.lineStrong,
-                borderRadius: BorderRadius.circular(2),
-              ),
+        return SingleChildScrollView(
+          child: Container(
+            decoration: BoxDecoration(
+              color: c.overlay,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+              border: Border(top: BorderSide(color: c.lineStrong)),
             ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Text('Computers', style: SlateTypography.title(c, size: 16)),
-              const Spacer(),
-              SlateIconButton(
-                icon: PhosphorIconsRegular.x,
-                small: true,
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          SlateCard(
+            padding: EdgeInsets.fromLTRB(16, 10, 16, 18 + bottomPad),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (var i = 0; i < controller.hosts.length; i++)
-                  Builder(builder: (context) {
-                    final h = controller.hosts[i];
-                    final isActive = h.id == activeId;
-                    final meta = h.online
-                        ? '${h.baseUrl} · ${h.paneCount} panes${h.latencyMs != null ? ' · ${h.latencyMs} ms' : ''}'
-                        : '${h.baseUrl} · offline · ${h.lastSeenLabel}';
-                    return SlateRow(
-                      showTopDivider: i > 0,
-                      leading: Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: h.online ? c.done : c.idle,
-                          shape: BoxShape.circle,
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: c.lineStrong,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Text('Computers', style: SlateTypography.title(c, size: 16)),
+                    const Spacer(),
+                    SlateIconButton(
+                      icon: PhosphorIconsRegular.x,
+                      tooltip: 'Close computer list',
+                      small: true,
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                SlateCard(
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < controller.hosts.length; i++)
+                        Builder(
+                          builder: (context) {
+                            final h = controller.hosts[i];
+                            final isActive = h.id == activeId;
+                            final meta = h.online
+                                ? '${h.baseUrl} · ${h.paneCount} panes${h.latencyMs != null ? ' · ${h.latencyMs} ms' : ''}'
+                                : '${h.baseUrl} · offline · ${h.lastSeenLabel}';
+                            return SlateRow(
+                              showTopDivider: i > 0,
+                              leading: Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: h.online ? c.done : c.idle,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              title: Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      h.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: SlateTypography.body(c, weight: FontWeight.w500),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(h.via, style: SlateTypography.data(c)),
+                                ],
+                              ),
+                              monoSubtitle: meta,
+                              trailing: isActive
+                                  ? const SlateTag(label: 'Active')
+                                  : Text(
+                                      h.online ? 'Switch' : 'Retry',
+                                      style: SlateTypography.data(c),
+                                    ),
+                              onTap: () {
+                                Navigator.of(context).pop();
+                                controller.switchHost(h.id);
+                              },
+                            );
+                          },
                         ),
-                      ),
-                      title: Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              h.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: SlateTypography.body(c,
-                                  weight: FontWeight.w500),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(h.via, style: SlateTypography.data(c)),
-                        ],
-                      ),
-                      monoSubtitle: meta,
-                      trailing: isActive
-                          ? const SlateTag(label: 'Active')
-                          : Text(
-                              h.online ? 'Switch' : 'Retry',
-                              style: SlateTypography.data(c),
-                            ),
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        controller.switchHost(h.id);
-                      },
-                    );
-                  }),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SlateButton(
+                  label: 'Pair another computer',
+                  icon: PhosphorIconsRegular.qrCode,
+                  variant: SlateButtonVariant.secondary,
+                  height: 40,
+                  expanded: true,
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    onPairAnother();
+                  },
+                ),
               ],
             ),
           ),
-          const SizedBox(height: 12),
-          SlateButton(
-            label: 'Pair another computer',
-            icon: PhosphorIconsRegular.qrCode,
-            variant: SlateButtonVariant.secondary,
-            height: 40,
-            expanded: true,
-            onPressed: () {
-              Navigator.of(context).pop();
-              onPairAnother();
-            },
-          ),
-        ],
-      ),
         );
       },
     );
@@ -171,7 +170,7 @@ class OfflineHostView extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.slate;
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -185,21 +184,16 @@ class OfflineHostView extends StatelessWidget {
                 border: Border.all(color: c.lineSubtle),
               ),
               child: Icon(
-                isRevoked
-                    ? PhosphorIconsRegular.shieldWarning
-                    : PhosphorIconsRegular.wifiSlash,
+                isRevoked ? PhosphorIconsRegular.shieldWarning : PhosphorIconsRegular.wifiSlash,
                 size: 22,
                 color: isRevoked ? c.failed : c.text2,
               ),
             ),
             const SizedBox(height: 12),
             Text(
-              isRevoked
-                  ? 'Pairing revoked on $hostName'
-                  : '$hostName is unreachable',
+              isRevoked ? 'Pairing revoked on $hostName' : '$hostName is unreachable',
               textAlign: TextAlign.center,
-              style: SlateTypography.body(c, weight: FontWeight.w500)
-                  .copyWith(fontSize: 15),
+              style: SlateTypography.body(c, weight: FontWeight.w500).copyWith(fontSize: 15),
             ),
             const SizedBox(height: 6),
             Text(

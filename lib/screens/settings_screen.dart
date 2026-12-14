@@ -149,7 +149,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           style:
                               SlateTypography.body(c, weight: FontWeight.w500),
                         ),
-                        subtitle: 'Keep SSE event stream live in background',
+                        subtitle: 'Stay connected while Android allows it',
                         trailing: SlateSwitch(
                           value: s.keepAlive,
                           onChanged: (v) =>
@@ -168,11 +168,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: [
                       SlateRow(
                         title: Text(
-                          'Needs input (with Approve/Reject)',
+                          'Agent requests',
                           style:
                               SlateTypography.body(c, weight: FontWeight.w500),
                         ),
-                        subtitle: 'Answer agents directly from lock screen',
+                        subtitle: 'Review the request before answering',
                         trailing: SlateSwitch(
                           value: s.notifInput,
                           onChanged: (v) =>
@@ -186,7 +186,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           style:
                               SlateTypography.body(c, weight: FontWeight.w500),
                         ),
-                        subtitle: 'Alert with 1-tap Resume on next account',
+                        subtitle: 'Review available accounts in Live',
                         trailing: SlateSwitch(
                           value: s.notifLimit,
                           onChanged: (v) =>
@@ -231,12 +231,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 SlateCard(
                   padding: const EdgeInsets.all(10),
                   child: SlateSegmented<ThemeMode>(
-                    value: s.themeMode == ThemeMode.light
-                        ? ThemeMode.light
-                        : ThemeMode.dark,
+                    value: s.themeMode,
                     items: const [
                       (ThemeMode.dark, 'Dark', null),
                       (ThemeMode.light, 'Light', null),
+                      (ThemeMode.system, 'System', null),
                     ],
                     onChanged: (mode) =>
                         ctrl.updateSettings(s.copyWith(themeMode: mode)),
@@ -255,7 +254,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           style:
                               SlateTypography.body(c, weight: FontWeight.w500),
                         ),
-                        subtitle: 'Require fingerprint before approving',
+                        subtitle: 'Verify your identity before approval',
                         trailing: SlateSwitch(
                           value: s.biometric,
                           onChanged: (v) =>
@@ -284,6 +283,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
 
                 const SizedBox(height: 18),
+                if (ctrl.isDemoMode) ...[
+                  SlateButton(
+                    label: 'Exit demo',
+                    icon: PhosphorIconsRegular.arrowLeft,
+                    variant: SlateButtonVariant.secondary,
+                    expanded: true,
+                    onPressed: () {
+                      ctrl.exitDemoMode();
+                      widget.onUnpaired();
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 SlateButton(
                   label: 'Unpair this device',
                   icon: PhosphorIconsRegular.signOut,

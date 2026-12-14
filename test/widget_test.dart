@@ -176,7 +176,7 @@ void main() {
     // Screen 09 · Inbox Queue + segmented filters + Screen 10 Detail
     await tester.tap(find.text('Inbox'));
     await tester.pump();
-    expect(find.text('NEEDS YOU · OLDEST FIRST'), findsOneWidget);
+    expect(find.text('NEEDS YOUR ATTENTION'), findsOneWidget);
     await tester.tap(find.text('Finished'));
     await tester.pump();
     expect(find.text('FINISHED'), findsOneWidget);
@@ -281,7 +281,7 @@ void main() {
     await tester.tap(find.text('Dark'));
     await pumpRoute(tester);
     await tester.scrollUntilVisible(
-      find.text('Unpair this device'),
+      find.text('Unpair this device').hitTestable(),
       200,
     );
     await tester.tap(find.text('Unpair this device'));
@@ -385,7 +385,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byTooltip('Settings').last);
     await pumpRoute(tester);
-    await tester.scrollUntilVisible(find.text('Unpair this device'), 200);
+    await tester.scrollUntilVisible(find.text('Unpair this device').hitTestable(), 200);
     await tester.tap(find.text('Unpair this device'));
     await pumpRoute(tester);
     expect(ctrl.isPaired, isFalse);
@@ -419,7 +419,7 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.tap(find.text('Approve'));
+    await tester.tap(find.text('Allow once'));
     await tester.pump();
     expect(liveCtrl.toastMessage, contains('Preview only'));
 

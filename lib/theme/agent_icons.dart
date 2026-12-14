@@ -99,7 +99,9 @@ class _StatusGlyphState extends State<StatusGlyph>
     final (fg, _) = c.statusTone(widget.status);
     final icon = Icon(_iconFor(widget.status), size: widget.size, color: fg);
 
-    if (!_shouldSpin || _ctrl == null) return icon;
+    if (!_shouldSpin || _ctrl == null || MediaQuery.disableAnimationsOf(context)) {
+      return icon;
+    }
     return AnimatedBuilder(
       animation: _ctrl!,
       builder: (_, child) =>
@@ -127,7 +129,7 @@ class StatusPill extends StatelessWidget {
     final c = context.slate;
     final (fg, tint) = c.statusTone(status);
     return Container(
-      height: 21,
+      constraints: const BoxConstraints(minHeight: 22),
       padding: const EdgeInsets.only(left: 6, right: 8),
       decoration: BoxDecoration(
         color: tint,
@@ -167,7 +169,8 @@ class AgentTile extends StatelessWidget {
     if (v.contains('codex') || v.contains('chatgpt') || v.contains('openai')) {
       return 'codex';
     }
-    if (v.contains('opencode')) return 'opencode';
+    if (v.contains('devin')) return 'devin';
+    if (v.contains('opencode') || v == 'open_code') return 'opencode';
     if (v.contains('antigravity') || v.contains('agy')) return 'antigravity';
     if (v.contains('gemini')) return 'gemini';
     return 'shell';
@@ -207,6 +210,8 @@ class AgentTile extends StatelessWidget {
         height: inner,
         fit: BoxFit.contain,
       );
+    } else if (kind == 'devin') {
+      child = Icon(PhosphorIconsRegular.robot, size: inner, color: c.hCyan);
     } else if (kind == 'gemini') {
       child = Icon(PhosphorIconsRegular.sparkle, size: inner, color: c.accentText);
     } else {
@@ -242,7 +247,7 @@ class ProjectAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.slate;
     final (fg, bg) = c.projectHue(name);
-    final letter = name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
+    final letter = name.trim().isEmpty ? '?' : name.trim().characters.first.toUpperCase();
     return Container(
       width: size,
       height: size,
@@ -255,7 +260,7 @@ class ProjectAvatar extends StatelessWidget {
         letter,
         style: TextStyle(
           fontFamily: 'JetBrainsMono',
-          fontSize: size <= 20 ? 10.5 : 11,
+          fontSize: (size * 0.46).clamp(10.5, 18),
           fontWeight: FontWeight.w600,
           color: fg,
         ),

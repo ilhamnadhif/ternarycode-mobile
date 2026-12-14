@@ -171,11 +171,22 @@ class AgentPrompt {
     return null;
   }
 
-  /// What the Approve button of a notification or the Inbox means here.
+  /// Used when explicitly selecting the affirmative option on the full card.
   PromptOption? get approveOption =>
       firstWhereRole(OptionRole.allow) ?? firstWhereRole(OptionRole.allowAlways);
 
   PromptOption? get denyOption => firstWhereRole(OptionRole.deny);
+
+  /// Quick actions must never grant persistent access or hide part of a command.
+  bool get canAnswerFromNotification =>
+      id.isNotEmpty &&
+      kind == PromptKind.permission &&
+      detailKind == DetailKind.command &&
+      (detail?.trim().isNotEmpty ?? false) &&
+      !detail!.trim().contains(RegExp(r'[\r\n]')) &&
+      summary.length <= 120 &&
+      firstWhereRole(OptionRole.allow) != null &&
+      denyOption != null;
 
   /// One line for lists and notifications: "Bash command · touch x.txt".
   String get summary {

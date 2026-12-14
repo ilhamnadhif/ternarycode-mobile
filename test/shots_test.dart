@@ -112,7 +112,6 @@ void main() {
     tester.view.devicePixelRatio = 2.0;
     final ctrl = AppController(api: CompanionApi(), storage: InMemoryStorageService(), notifications: NoopNotificationService());
     await ctrl.init();
-    await ctrl.enterDemoMode();
     final key = GlobalKey();
     await tester.pumpWidget(RepaintBoundary(key: key, child: TernaryCodeApp(controller: ctrl, disableCameraForTests: true)));
     await tester.pump(const Duration(milliseconds: 300));
@@ -124,9 +123,21 @@ void main() {
         final image = await boundary.toImage(pixelRatio: 2);
         final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
         File('$out/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+        image.dispose();
       });
     }
+    await tester.pumpAndSettle();
+    await shot('welcome');
+    await ctrl.enterDemoMode();
+    await tester.pump();
     await shot('live-claude-permission');
+    await tester.tap(find.byTooltip('Switch session'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await shot('sessions');
+    await tester.tap(find.byTooltip('Close session list'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     ctrl.selectPane(3);
     await tester.pump();
     await shot('live-codex-working');
@@ -138,6 +149,16 @@ void main() {
     await tester.drag(term, const Offset(0, 300));
     await tester.pump(const Duration(milliseconds: 300));
     await shot('live-codex-history');
+    for (final mode in [ThemeMode.dark, ThemeMode.light]) {
+      await ctrl.updateSettings(ctrl.settings.copyWith(themeMode: mode));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      for (final entry in ['Live', 'Inbox', 'Projects', 'Accounts'].indexed) {
+        ctrl.setTab(entry.$1);
+        await tester.pump();
+        await shot('${mode.name}-${entry.$2}');
+      }
+    }
     ctrl.dispose();
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();

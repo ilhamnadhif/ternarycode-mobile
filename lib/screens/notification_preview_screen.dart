@@ -8,10 +8,7 @@ import '../widgets/slate_widgets.dart';
 
 /// Screen 14 · Android Lock Screen & Notification Shade interactive preview.
 class NotificationPreviewScreen extends StatelessWidget {
-  const NotificationPreviewScreen({
-    super.key,
-    required this.controller,
-  });
+  const NotificationPreviewScreen({super.key, required this.controller});
 
   final AppController controller;
 
@@ -20,11 +17,16 @@ class NotificationPreviewScreen extends StatelessWidget {
     final now = TimeOfDay.now();
     final hh = now.hour.toString().padLeft(2, '0');
     final mm = now.minute.toString().padLeft(2, '0');
+    Widget previewAction(String label) => TextButton(
+      onPressed: () => controller.showToast('Preview only — no session was changed.'),
+      style: TextButton.styleFrom(foregroundColor: const Color(0xFF8BB2FF)),
+      child: Text(label),
+    );
 
     return Scaffold(
       backgroundColor: const Color(0xFF0B0B0E),
       body: SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(14, 10, 14, 18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -48,7 +50,7 @@ class NotificationPreviewScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     const Text(
-                      'Android Notification Shade · Live Action Preview',
+                      'Android notification preview',
                       style: TextStyle(
                         fontFamily: 'Inter',
                         fontSize: 12.5,
@@ -78,44 +80,9 @@ class NotificationPreviewScreen extends StatelessWidget {
                 title: 'Claude Code wants to run a command',
                 body: r'$ npm test -- auth',
                 actions: [
-                  _NotifAction(
-                    label: 'Approve',
-                    primary: true,
-                    onTap: () {
-                      if (controller.isDemoMode) {
-                        controller.sendQuickAction(1, 'approve');
-                        controller.focusPane(1);
-                      } else {
-                        controller.showToast(
-                          'Preview only — real approvals run from Android notifications',
-                        );
-                      }
-                      Navigator.of(context).pop();
-                    },
-                  ),
-                  _NotifAction(
-                    label: 'Reject',
-                    reject: true,
-                    onTap: () {
-                      if (controller.isDemoMode) {
-                        controller.sendQuickAction(1, 'reject');
-                      } else {
-                        controller.showToast(
-                          'Preview only — real rejections run from Android notifications',
-                        );
-                      }
-                      Navigator.of(context).pop();
-                    },
-                  ),
-                  _NotifAction(
-                    label: 'Open',
-                    onTap: () {
-                      if (controller.isDemoMode) {
-                        controller.focusPane(1);
-                      }
-                      Navigator.of(context).pop();
-                    },
-                  ),
+                  previewAction('Allow once'),
+                  previewAction('Reject'),
+                  previewAction('Review in app'),
                 ],
               ),
               const SizedBox(height: 10),
@@ -124,32 +91,7 @@ class NotificationPreviewScreen extends StatelessWidget {
                 meta: 'TernaryCode · api-gateway · 2m',
                 title: 'claude1 hit its 5-hour limit',
                 body: 'Resets in 14m · claude2 (12%) is ready',
-                actions: [
-                  _NotifAction(
-                    label: 'Resume on claude2',
-                    primary: true,
-                    onTap: () {
-                      if (controller.isDemoMode) {
-                        controller.switchProfile(2, 'claude2');
-                        controller.focusPane(2);
-                      } else {
-                        controller.showToast(
-                          'Preview only — real failover runs from Android notifications',
-                        );
-                      }
-                      Navigator.of(context).pop();
-                    },
-                  ),
-                  _NotifAction(
-                    label: 'Open',
-                    onTap: () {
-                      if (controller.isDemoMode) {
-                        controller.focusPane(2);
-                      }
-                      Navigator.of(context).pop();
-                    },
-                  ),
-                ],
+                actions: [previewAction('Resume on claude2'), previewAction('Review in app')],
               ),
 
               const Padding(
@@ -167,13 +109,12 @@ class NotificationPreviewScreen extends StatelessWidget {
 
               _AndroidNotifCard(
                 quiet: true,
-                meta:
-                    'TernaryCode · Connected to ${controller.activeHost?.name ?? 'MacBook Pro'}',
+                meta: 'TernaryCode · Connected to ${controller.activeHost?.name ?? 'MacBook Pro'}',
                 body:
-                    '${controller.activeHost?.baseUrl ?? 'http://192.168.1.5:7890'} · ${controller.snapshot.panes.length} panes · ${controller.snapshot.waitingCount} waiting',
+                    '${controller.snapshot.panes.length} panes · ${controller.snapshot.waitingCount} waiting',
               ),
 
-              const Spacer(),
+              const SizedBox(height: 24),
               SlateButton(
                 label: 'Send real Android test notification',
                 variant: SlateButtonVariant.primary,
@@ -190,13 +131,11 @@ class NotificationPreviewScreen extends StatelessWidget {
                     onTap: () => Navigator.of(context).pop(),
                     borderRadius: BorderRadius.circular(10),
                     child: Ink(
-                      height: 38,
+                      height: 48,
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.12),
-                        ),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
                       ),
                       child: const Center(
                         child: Text(
@@ -234,7 +173,7 @@ class _AndroidNotifCard extends StatelessWidget {
   final String meta;
   final String? title;
   final String body;
-  final List<_NotifAction> actions;
+  final List<Widget> actions;
   final bool urgent;
   final bool quiet;
 
@@ -246,9 +185,7 @@ class _AndroidNotifCard extends StatelessWidget {
         color: quiet ? const Color(0xFF141417) : const Color(0xFF18181C),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: urgent
-              ? const Color(0x52F2B14B)
-              : Colors.white.withValues(alpha: 0.08),
+          color: urgent ? const Color(0x52F2B14B) : Colors.white.withValues(alpha: 0.08),
         ),
       ),
       child: Column(
@@ -258,11 +195,7 @@ class _AndroidNotifCard extends StatelessWidget {
             children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(4),
-                child: SvgPicture.asset(
-                  'assets/brand/icon.svg',
-                  width: 15,
-                  height: 15,
-                ),
+                child: SvgPicture.asset('assets/brand/icon.svg', width: 15, height: 15),
               ),
               const SizedBox(width: 7),
               Expanded(
@@ -302,71 +235,9 @@ class _AndroidNotifCard extends StatelessWidget {
           ),
           if (actions.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: actions,
-            ),
+            Wrap(spacing: 8, runSpacing: 6, children: actions),
           ],
         ],
-      ),
-    );
-  }
-}
-
-class _NotifAction extends StatelessWidget {
-  const _NotifAction({
-    required this.label,
-    required this.onTap,
-    this.primary = false,
-    this.reject = false,
-  });
-
-  final String label;
-  final VoidCallback onTap;
-  final bool primary;
-  final bool reject;
-
-  @override
-  Widget build(BuildContext context) {
-    final bg = primary
-        ? const Color(0xFF2E6BE6)
-        : reject
-            ? const Color(0x1FF06A64)
-            : Colors.white.withValues(alpha: 0.08);
-    final fg = primary
-        ? Colors.white
-        : reject
-            ? const Color(0xFFF06A64)
-            : const Color(0xFFEDEDF0);
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(15),
-        child: Ink(
-          height: 30,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(15),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                style: TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: fg,
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

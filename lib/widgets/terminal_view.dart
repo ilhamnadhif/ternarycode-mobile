@@ -464,7 +464,7 @@ class _TerminalOutputViewState extends State<TerminalOutputView> {
     if (trimmed.isEmpty) {
       final label = widget.agentLabel ?? 'terminal';
       return Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -607,7 +607,7 @@ class _TerminalOutputViewState extends State<TerminalOutputView> {
                 onTap: _jumpToLatest,
                 borderRadius: BorderRadius.circular(14),
                 child: Ink(
-                  height: 28,
+                  height: 48,
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   decoration: BoxDecoration(
                     color: c.raised,
@@ -663,7 +663,7 @@ class TerminalSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.slate;
-    final isWaiting = pane.status == 'needs_input';
+    final isWaiting = pane.effectiveStatus == 'needs_input';
     final isLimited = pane.rateLimit != null;
 
     final borderColor = isWaiting
@@ -741,7 +741,7 @@ class TerminalSheet extends StatelessWidget {
             child: TerminalOutputView(
               paneId: pane.id,
               agentLabel: pane.label,
-              isRunning: pane.status == 'running' && pane.rateLimit == null,
+              isRunning: pane.effectiveStatus == 'running',
               runningMessage: pane.message,
               output: pane.output,
               fontSize: fontSize,
@@ -1037,8 +1037,8 @@ class _KeyChip extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(6),
         child: Ink(
-          height: 28,
-          padding: const EdgeInsets.symmetric(horizontal: 9),
+          height: 48,
+          padding: EdgeInsets.symmetric(horizontal: label.isEmpty ? 18 : 12),
           decoration: BoxDecoration(
             color: warn ? c.failedTint : c.raised,
             borderRadius: BorderRadius.circular(6),
@@ -1079,40 +1079,63 @@ class PromptComposer extends StatelessWidget {
     required this.controller,
     required this.hint,
     required this.onSend,
-    this.primarySend = false,
+    required this.focusNode,
+    required this.maxLines,
+    required this.busy,
+    required this.enabled,
   });
 
   final TextEditingController controller;
   final String hint;
   final VoidCallback onSend;
-  final bool primarySend;
+  final FocusNode focusNode;
+  final int maxLines;
+  final bool busy, enabled;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Expanded(
-          child: SlateTextField(
-            controller: controller,
-            hint: hint,
-            compact: true,
-            minLines: 1,
-            maxLines: 5,
-            keyboardType: TextInputType.multiline,
-            textInputAction: TextInputAction.newline,
-          ),
+    final c = context.slate;
+    final radius = BorderRadius.circular(22);
+    return TextField(
+      controller: controller,
+      focusNode: focusNode,
+      maxLines: maxLines,
+      minLines: 1,
+      keyboardType: TextInputType.multiline,
+      textInputAction: TextInputAction.newline,
+      autocorrect: false,
+      enableSuggestions: false,
+      smartDashesType: SmartDashesType.disabled,
+      smartQuotesType: SmartQuotesType.disabled,
+      style: SlateTypography.body(c).copyWith(fontSize: 14),
+      decoration: InputDecoration(
+        filled: true,
+        fillColor: c.raised,
+        isDense: true,
+        contentPadding: const EdgeInsets.fromLTRB(15, 13, 0, 13),
+        hintText: hint,
+        hintMaxLines: 1,
+        hintStyle: SlateTypography.body(c).copyWith(color: c.text3, overflow: TextOverflow.ellipsis),
+        enabledBorder: OutlineInputBorder(borderRadius: radius, borderSide: BorderSide(color: c.line)),
+        focusedBorder: OutlineInputBorder(borderRadius: radius, borderSide: BorderSide(color: c.accentText)),
+        suffixIcon: ValueListenableBuilder(
+          valueListenable: controller,
+          builder: (context, value, _) {
+            final ready = enabled && !busy && value.text.trim().isNotEmpty;
+            return IconButton(
+              tooltip: busy ? 'Sending' : 'Send',
+              onPressed: ready ? onSend : null,
+              icon: AnimatedContainer(
+                duration: const Duration(milliseconds: 140), width: 32, height: 32,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: ready ? c.accent : c.active),
+                child: busy
+                    ? const Padding(padding: EdgeInsets.all(7), child: CircularProgressIndicator(strokeWidth: 2))
+                    : Icon(PhosphorIconsBold.arrowUp, size: 18, color: ready ? c.onAccent : c.text3),
+              ),
+            );
+          },
         ),
-        const SizedBox(width: 8),
-        SlateButton(
-          label: 'Send',
-          height: 38,
-          variant: primarySend
-              ? SlateButtonVariant.primary
-              : SlateButtonVariant.secondary,
-          onPressed: onSend,
-        ),
-      ],
+      ),
     );
   }
 }

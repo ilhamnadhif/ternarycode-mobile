@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Exact Slate design tokens matching TernaryCode desktop (`src/ui/style.rs`)
-/// and the mobile design specification (`design/slate.css`).
+/// Slate surfaces and status colours, with extra contrast for phone displays.
 @immutable
 class SlateColors extends ThemeExtension<SlateColors> {
   const SlateColors({
@@ -150,12 +149,12 @@ class SlateColors extends ThemeExtension<SlateColors> {
 
   static const SlateColors dark = SlateColors(
     isDark: true,
-    window: Color(0xFF09090B),
-    sheet: Color(0xFF111113),
-    raised: Color(0xFF1A1A1D),
-    overlay: Color(0xFF18181B),
-    menu: Color(0xFF202024),
-    inset: Color(0xFF0C0C0E),
+    window: Color(0xFF0D1016),
+    sheet: Color(0xFF121720),
+    raised: Color(0xFF191F2A),
+    overlay: Color(0xFF141922),
+    menu: Color(0xFF232D3C),
+    inset: Color(0xFF090D13),
     scrim: Color(0x9E000000),
     hover: Color(0x0DFFFFFF),
     active: Color(0x14FFFFFF),
@@ -163,10 +162,10 @@ class SlateColors extends ThemeExtension<SlateColors> {
     lineSubtle: Color(0x0FFFFFFF),
     line: Color(0x1AFFFFFF),
     lineStrong: Color(0x2EFFFFFF),
-    text: Color(0xFFEDEDF0),
-    text2: Color(0xFFA0A0A9),
-    text3: Color(0xFF6C6C75),
-    text4: Color(0xFF4A4A52),
+    text: Color(0xFFF1F5FC),
+    text2: Color(0xFFBBC5D5),
+    text3: Color(0xFF939FB3),
+    text4: Color(0xFF778397),
     accent: Color(0xFF2E6BE6),
     accentHover: Color(0xFF3A76F0),
     accentText: Color(0xFF8BB2FF),
@@ -177,7 +176,7 @@ class SlateColors extends ThemeExtension<SlateColors> {
     input: Color(0xFFF2B14B),
     done: Color(0xFF4DC48C),
     failed: Color(0xFFF06A64),
-    idle: Color(0xFF6C6C75),
+    idle: Color(0xFF9CA8BC),
     limited: Color(0xFFF29441),
     cooldown: Color(0xFF5DB6DC),
     runningTint: Color(0x246AA5FF),
@@ -190,7 +189,7 @@ class SlateColors extends ThemeExtension<SlateColors> {
     diffAdd: Color(0x214DC48C),
     diffDel: Color(0x24F06A64),
     termFg: Color(0xFFD6D6DC),
-    termDim: Color(0xFF64646E),
+    termDim: Color(0xFF919EB4),
     termBlue: Color(0xFF7CB2FF),
     termGreen: Color(0xFF5DD196),
     termYellow: Color(0xFFF2C15A),
@@ -214,12 +213,12 @@ class SlateColors extends ThemeExtension<SlateColors> {
 
   static const SlateColors light = SlateColors(
     isDark: false,
-    window: Color(0xFFEDEDEF),
-    sheet: Color(0xFFFBFBFC),
+    window: Color(0xFFF0F3F8),
+    sheet: Color(0xFFFAFBFE),
     raised: Color(0xFFFFFFFF),
     overlay: Color(0xFFFFFFFF),
     menu: Color(0xFFFFFFFF),
-    inset: Color(0xFFE9E9EC),
+    inset: Color(0xFFE8EDF5),
     scrim: Color(0x57000000),
     hover: Color(0x0A000000),
     active: Color(0x12000000),
@@ -229,7 +228,7 @@ class SlateColors extends ThemeExtension<SlateColors> {
     lineStrong: Color(0x2B000000),
     text: Color(0xFF17171A),
     text2: Color(0xFF565660),
-    text3: Color(0xFF80808A),
+    text3: Color(0xFF59677D),
     text4: Color(0xFFABABB3),
     accent: Color(0xFF1F5FBF),
     accentHover: Color(0xFF1A52A8),
@@ -238,11 +237,11 @@ class SlateColors extends ThemeExtension<SlateColors> {
     onAccent: Color(0xFFFFFFFF),
     focusGlow: Color(0x381F5FBF),
     running: Color(0xFF2563C9),
-    input: Color(0xFFB26A00),
-    done: Color(0xFF15804E),
+    input: Color(0xFF8B5100),
+    done: Color(0xFF086841),
     failed: Color(0xFFC7352D),
-    idle: Color(0xFF8E8E98),
-    limited: Color(0xFFC2560A),
+    idle: Color(0xFF58677A),
+    limited: Color(0xFFA44105),
     cooldown: Color(0xFF2D6C9E),
     runningTint: Color(0x142563C9),
     inputTint: Color(0x17B26A00),
@@ -254,7 +253,7 @@ class SlateColors extends ThemeExtension<SlateColors> {
     diffAdd: Color(0x1415804E),
     diffDel: Color(0x14C7352D),
     termFg: Color(0xFF2A2A30),
-    termDim: Color(0xFF8A8A94),
+    termDim: Color(0xFF59677D),
     termBlue: Color(0xFF1F5FBF),
     termGreen: Color(0xFF1C7A4A),
     termYellow: Color(0xFF946200),
@@ -326,7 +325,7 @@ class SlateColors extends ThemeExtension<SlateColors> {
   }
 
   @override
-  SlateColors copyWith({bool? isDark}) => isDark == false ? light : dark;
+  SlateColors copyWith({bool? isDark}) => (isDark ?? this.isDark) ? dark : light;
 
   @override
   SlateColors lerp(ThemeExtension<SlateColors>? other, double t) {

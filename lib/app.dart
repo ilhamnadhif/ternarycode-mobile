@@ -4,7 +4,6 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import 'models/companion_models.dart';
 import 'screens/accounts_screen.dart';
-import 'screens/fullscreen_terminal_screen.dart';
 import 'screens/inbox_detail_screen.dart';
 import 'screens/inbox_screen.dart';
 import 'screens/live_screen.dart';
@@ -23,11 +22,7 @@ import 'widgets/host_switcher_sheet.dart';
 /// Only rebuilds [MaterialApp] and updates Android system bars when `themeMode`
 /// actually changes (never on every incoming SSE terminal frame).
 class TernaryCodeApp extends StatefulWidget {
-  const TernaryCodeApp({
-    super.key,
-    required this.controller,
-    this.disableCameraForTests = false,
-  });
+  const TernaryCodeApp({super.key, required this.controller, this.disableCameraForTests = false});
 
   final AppController controller;
   final bool disableCameraForTests;
@@ -38,12 +33,13 @@ class TernaryCodeApp extends StatefulWidget {
 
 class _TernaryCodeAppState extends State<TernaryCodeApp> {
   late ThemeMode _themeMode;
+  final _navigator = GlobalKey<NavigatorState>();
+  int _lastNotification = 0;
 
   @override
   void initState() {
     super.initState();
     _themeMode = widget.controller.settings.themeMode;
-    _applySystemUi(_themeMode);
     widget.controller.addListener(_onControllerChanged);
   }
 
@@ -58,24 +54,17 @@ class _TernaryCodeAppState extends State<TernaryCodeApp> {
   }
 
   void _onControllerChanged() {
+    if (_lastNotification != widget.controller.notificationNavigation) {
+      _lastNotification = widget.controller.notificationNavigation;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _navigator.currentState?.popUntil((route) => route.isFirst);
+      });
+    }
     final nextMode = widget.controller.settings.themeMode;
     if (nextMode != _themeMode) {
       _themeMode = nextMode;
-      _applySystemUi(_themeMode);
       if (mounted) setState(() {});
     }
-  }
-
-  void _applySystemUi(ThemeMode mode) {
-    final isDark = mode != ThemeMode.light;
-    SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-      systemNavigationBarColor:
-          isDark ? SlateColors.dark.sheet : SlateColors.light.sheet,
-      systemNavigationBarIconBrightness:
-          isDark ? Brightness.light : Brightness.dark,
-    ));
   }
 
   @override
@@ -87,11 +76,62 @@ class _TernaryCodeAppState extends State<TernaryCodeApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: _navigator,
       title: 'TernaryCode',
       debugShowCheckedModeBanner: false,
       theme: SlateTheme.build(Brightness.light),
       darkTheme: SlateTheme.build(Brightness.dark),
       themeMode: _themeMode,
+      builder: (context, child) {
+        final c = context.slate;
+        final icons = c.isDark ? Brightness.light : Brightness.dark;
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: icons,
+            systemNavigationBarColor: c.sheet,
+            systemNavigationBarIconBrightness: icons,
+          ),
+          child: Stack(
+            children: [
+              child!,
+              Positioned(
+                left: 16,
+                right: 16,
+                top: MediaQuery.paddingOf(context).top + 6,
+                child: IgnorePointer(
+                  child: ListenableBuilder(
+                    listenable: widget.controller,
+                    builder: (context, _) {
+                      final message = widget.controller.toastMessage;
+                      if (message == null) return const SizedBox.shrink();
+                      return Center(
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Material(
+                            elevation: 8,
+                            color: c.menu,
+                            borderRadius: BorderRadius.circular(14),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                              child: Text(
+                                message,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: SlateTypography.body(c, weight: FontWeight.w500),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
       home: _RootShell(
         controller: widget.controller,
         disableCameraForTests: widget.disableCameraForTests,
@@ -101,10 +141,7 @@ class _TernaryCodeAppState extends State<TernaryCodeApp> {
 }
 
 class _RootShell extends StatefulWidget {
-  const _RootShell({
-    required this.controller,
-    required this.disableCameraForTests,
-  });
+  const _RootShell({required this.controller, required this.disableCameraForTests});
 
   final AppController controller;
   final bool disableCameraForTests;
@@ -184,9 +221,7 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
           onOpenShadePreview: () {
             Navigator.of(routeCtx).push(
               MaterialPageRoute<void>(
-                builder: (_) => NotificationPreviewScreen(
-                  controller: controller,
-                ),
+                builder: (_) => NotificationPreviewScreen(controller: controller),
               ),
             );
           },
@@ -196,24 +231,12 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
     );
   }
 
-  void _openFullscreen(BuildContext context, CompanionPane pane) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => FullscreenTerminalScreen(
-          controller: controller,
-          paneId: pane.id,
-        ),
-      ),
-    );
-  }
-
   void _openInboxDetail(BuildContext context, CompanionPane pane) {
+    final hostEpoch = controller.hostEpoch;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => InboxDetailScreen(
-          controller: controller,
-          paneId: pane.id,
-        ),
+        builder: (_) =>
+            InboxDetailScreen(controller: controller, paneId: pane.id, hostEpoch: hostEpoch),
       ),
     );
   }
@@ -227,12 +250,7 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
         if (!controller.bootstrapped) {
           return Scaffold(
             backgroundColor: c.window,
-            body: Center(
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: c.accent,
-              ),
-            ),
+            body: Center(child: CircularProgressIndicator(strokeWidth: 2, color: c.accent)),
           );
         }
 
@@ -249,97 +267,71 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
         final urgent = snap.urgentInboxCount;
         final hasErr = snap.panes.any((p) => p.status == 'failed');
 
-        return Scaffold(
-          backgroundColor: c.window,
-          body: Stack(
-            children: [
-              SafeArea(
-                bottom: false,
-                child: IndexedStack(
-                  index: controller.tabIndex,
-                  children: [
-                    LiveScreen(
-                      controller: controller,
-                      onOpenHosts: () => _openHostSwitcher(context),
-                      onOpenSettings: () => _openSettings(context),
-                      onOpenFullscreen: (pane) =>
-                          _openFullscreen(context, pane),
-                      onOpenProjects: () => controller.setTab(2),
-                      onPairAgain: () => _openQrScanner(context),
-                    ),
-                    InboxScreen(
-                      controller: controller,
-                      onOpenHosts: () => _openHostSwitcher(context),
-                      onOpenSettings: () => _openSettings(context),
-                      onOpenDetail: (pane) => _openInboxDetail(context, pane),
-                    ),
-                    ProjectsScreen(
-                      controller: controller,
-                      onOpenHosts: () => _openHostSwitcher(context),
-                      onOpenSettings: () => _openSettings(context),
-                    ),
-                    AccountsScreen(
-                      controller: controller,
-                      onOpenHosts: () => _openHostSwitcher(context),
-                      onOpenSettings: () => _openSettings(context),
-                    ),
-                  ],
-                ),
+        final fullscreen = controller.fullscreenPaneId != null;
+        final ime = MediaQuery.viewInsetsOf(context).bottom > 0;
+        return PopScope(
+          canPop: !fullscreen,
+          onPopInvokedWithResult: (popped, _) {
+            if (!popped && fullscreen) controller.setFullscreen(null);
+          },
+          child: Scaffold(
+            backgroundColor: c.window,
+            body: SafeArea(
+              bottom: fullscreen,
+              child: IndexedStack(
+                index: controller.tabIndex,
+                children:
+                    [
+                          LiveScreen(
+                            controller: controller,
+                            onOpenHosts: () => _openHostSwitcher(context),
+                            onOpenSettings: () => _openSettings(context),
+                            onOpenFullscreen: (pane) => controller.setFullscreen(pane.id),
+                            onOpenProjects: () => controller.setTab(2),
+                            onPairAgain: () => _openQrScanner(context),
+                          ),
+                          InboxScreen(
+                            controller: controller,
+                            onOpenHosts: () => _openHostSwitcher(context),
+                            onOpenSettings: () => _openSettings(context),
+                            onOpenDetail: (pane) => _openInboxDetail(context, pane),
+                          ),
+                          ProjectsScreen(
+                            key: ValueKey(controller.hostEpoch),
+                            controller: controller,
+                            onOpenHosts: () => _openHostSwitcher(context),
+                            onOpenSettings: () => _openSettings(context),
+                          ),
+                          AccountsScreen(
+                            controller: controller,
+                            onOpenHosts: () => _openHostSwitcher(context),
+                            onOpenSettings: () => _openSettings(context),
+                          ),
+                        ].indexed
+                        .map(
+                          (entry) => TickerMode(
+                            enabled: entry.$1 == controller.tabIndex,
+                            child: ExcludeFocus(
+                              excluding: entry.$1 != controller.tabIndex,
+                              child: entry.$2,
+                            ),
+                          ),
+                        )
+                        .toList(),
               ),
-              if (controller.toastMessage != null)
-                Positioned(
-                  left: 16,
-                  right: 16,
-                  bottom: 14,
-                  child: IgnorePointer(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: c.menu,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: c.lineStrong),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.35),
-                            blurRadius: 20,
-                            offset: const Offset(0, 8),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(
-                              color: c.done,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 9),
-                          Expanded(
-                            child: Text(
-                              controller.toastMessage!,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: SlateTypography.body(c)
-                                  .copyWith(fontSize: 12.5),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+            ),
+            bottomNavigationBar: fullscreen || ime
+                ? null
+                : _SlateBottomNav(
+                    currentIndex: controller.tabIndex,
+                    liveBadge: waiting,
+                    inboxBadge: urgent,
+                    inboxHasError: hasErr,
+                    onSelect: (index) {
+                      FocusManager.instance.primaryFocus?.unfocus();
+                      controller.setTab(index);
+                    },
                   ),
-                ),
-            ],
-          ),
-          bottomNavigationBar: _SlateBottomNav(
-            currentIndex: controller.tabIndex,
-            liveBadge: waiting,
-            inboxBadge: urgent,
-            inboxHasError: hasErr,
-            onSelect: controller.setTab,
           ),
         );
       },
@@ -433,61 +425,57 @@ class _NavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.slate;
-    final fg = active ? c.text : c.text3;
-
+    final fg = active ? c.accentText : c.text3;
     return Expanded(
-      child: GestureDetector(
+      child: Semantics(
+        button: true,
+        selected: active,
+        label: badgeCount > 0 ? '$label, $badgeCount waiting' : label,
+        excludeSemantics: true,
         onTap: onTap,
-        behavior: HitTestBehavior.opaque,
-        child: SizedBox(
-          height: 48,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Stack(
-                clipBehavior: Clip.none,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(14),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(icon, size: 21, color: fg),
-                  if (badgeCount > 0)
-                    Positioned(
-                      top: -5,
-                      right: -11,
-                      child: Container(
-                        constraints: const BoxConstraints(minWidth: 16),
-                        height: 16,
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        decoration: BoxDecoration(
-                          color: Color.alphaBlend(
-                            badgeTint ?? c.inputTint,
-                            c.sheet,
-                          ),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          badgeCount > 9 ? '9+' : '$badgeCount',
-                          style: SlateTypography.data(
-                            c,
-                            size: 10,
-                            weight: FontWeight.w600,
-                            color: badgeFg ?? c.input,
-                          ),
-                        ),
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeOut,
+                    width: active ? 58 : 38,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: active ? c.accentTint : Colors.transparent,
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                    child: Center(
+                      child: Badge(
+                        isLabelVisible: badgeCount > 0,
+                        backgroundColor: Color.alphaBlend(badgeTint ?? c.inputTint, c.sheet),
+                        textColor: badgeFg ?? c.input,
+                        label: Text(badgeCount > 9 ? '9+' : '$badgeCount'),
+                        child: Icon(icon, size: 21, color: fg),
                       ),
                     ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: SlateTypography.body2(c).copyWith(
+                      color: fg,
+                      fontSize: 11.5,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
                 ],
               ),
-              const SizedBox(height: 3),
-              Text(
-                label,
-                style: TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w500,
-                  color: fg,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

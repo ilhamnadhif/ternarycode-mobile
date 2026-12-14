@@ -269,7 +269,7 @@ class AppSettings {
   }
 
   Map<String, dynamic> toJson() => {
-        'theme': themeMode == ThemeMode.light ? 'light' : 'dark',
+        'theme': themeMode.name,
         'keepAlive': keepAlive,
         'notifInput': notifInput,
         'notifLimit': notifLimit,
@@ -281,9 +281,11 @@ class AppSettings {
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
-        themeMode: (json['theme'] as String?) == 'light'
-            ? ThemeMode.light
-            : ThemeMode.dark,
+        themeMode: switch (json['theme']) {
+          'light' => ThemeMode.light,
+          'system' => ThemeMode.system,
+          _ => ThemeMode.dark,
+        },
         keepAlive: (json['keepAlive'] as bool?) ?? true,
         notifInput: (json['notifInput'] as bool?) ?? true,
         notifLimit: (json['notifLimit'] as bool?) ?? true,

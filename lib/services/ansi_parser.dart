@@ -36,8 +36,12 @@ class AnsiTerminalParser {
   static final RegExp _otherEscRegex = RegExp(
     r'\x1B(?:\][^\x07\x1B]*(?:\x07|\x1B\\)|\[[0-9;?]*[A-LN-Za-ln-z]|\([A-Za-z0-9])',
   );
+
+  static String plainText(String raw) =>
+      raw.replaceAll(_otherEscRegex, '').replaceAll(_sgrRegex, '');
   static final RegExp _diffAddRegex = RegExp(r'^(\s*\d+)(\s+)(\+\s?.*)$');
   static final RegExp _diffDelRegex = RegExp(r'^(\s*\d+)(\s+)(-\s?.*)$');
+  static final RegExp _signedNumber = RegExp(r'^[+-](?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$');
   static final RegExp _ruleLineRegex = RegExp(r'^[\s─━═┄┈╌╍╭╮╰╯┌┐└┘┬┴┼├┤]+$');
   static final RegExp _pureHorizontalRuleRegex =
       RegExp(r'^[\s─━═┄┈╌╍╭╮╰╯\-_=·]+$');
@@ -59,10 +63,10 @@ class AnsiTerminalParser {
     caseSensitive: false,
   );
   static final RegExp _leadPromptRegex = RegExp(r'^(\s*)([❯›>])(\s+\S.*)$');
-  static final RegExp _claudeBulletRegex = RegExp(r'^(\s*)(●)(\s+)(.*)$');
+  static final RegExp _claudeBulletRegex = RegExp(r'^(\s*)([●⏺])(\s+)(.*)$');
   static final RegExp _cyanBulletRegex = RegExp(r'^(\s*)(•)(\s+)(.*)$');
   static final RegExp _toolVerbRegex = RegExp(
-    r'^(\s*)([●•◦✓✔✗✘▸▹]\s*)?((?:Ran|Running|Executed|Explored|Read|Reading|Edited|Editing|Updated|Updating|Created|Wrote|Deleted|Searched|Searching|Checked|Applied|Patched|Built|Tested|Fetched)\s+\S.{0,120}|(?:Bash|Read|Edit|Write|Update|MultiEdit|Grep|Glob|Search|Task|WebFetch|WebSearch|NotebookEdit|Tool)\s*\(.+\))$',
+    r'^(\s*)([●⏺•◦✓✔✗✘▸▹]\s*)?((?:Ran|Running|Executed|Explored|Read|Reading|Edited|Editing|Updated|Updating|Created|Wrote|Deleted|Searched|Searching|Checked|Applied|Patched|Built|Tested|Fetched)\s+\S.{0,120}|(?:Bash|Read|Edit|Write|Update|MultiEdit|Grep|Glob|Search|Task|WebFetch|WebSearch|NotebookEdit|Tool)\s*\(.+\))$',
     caseSensitive: false,
   );
   static final RegExp _headingRegex = RegExp(r'^(\s*#{1,3}\s+)(.+)$');
@@ -120,9 +124,7 @@ class AnsiTerminalParser {
     );
     final normalized = raw
         .replaceAll('\r\n', '\n')
-        .replaceAll('\r', '\n')
-        .replaceAll('⏺', '●')
-        .replaceAll('⎿', '└');
+        .replaceAll('\r', '\n');
     final lines = normalized.split('\n');
     final result = <TerminalLineData>[];
 
@@ -276,6 +278,10 @@ class AnsiTerminalParser {
       }
 
       // 2. Numbered & unified diff deletions / additions / hunk headers
+      if (_signedNumber.hasMatch(trimmed)) {
+        result.add(TerminalLineData(spans: [TextSpan(text: rawLine, style: baseStyle)]));
+        continue;
+      }
       final numDel = _diffDelRegex.firstMatch(rawLine);
       if (numDel != null) {
         result.add(TerminalLineData(
@@ -542,7 +548,7 @@ class AnsiTerminalParser {
         continue;
       }
 
-      if ((rawLine.contains('passed') && rawLine.contains('└')) ||
+      if ((rawLine.contains('passed') && (rawLine.contains('└') || rawLine.contains('⎿'))) ||
           trimmed.startsWith('✓ ') ||
           trimmed.startsWith('✔ ')) {
         result.add(TerminalLineData(spans: [
@@ -553,6 +559,7 @@ class AnsiTerminalParser {
       }
 
       if (trimmed.startsWith('└') ||
+          trimmed.startsWith('⎿') ||
           trimmed.startsWith('├') ||
           trimmed.startsWith('00:')) {
         result.add(TerminalLineData(

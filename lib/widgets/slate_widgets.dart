@@ -57,8 +57,8 @@ class SlateButton extends StatelessWidget {
         border = null;
     }
 
-    final radius = height <= 28 ? 7.0 : (height <= 36 ? 8.0 : 10.0);
-    final fontSize = height <= 28 ? 12.0 : (height <= 36 ? 12.5 : 13.0);
+    final radius = height >= 48 ? 15.0 : (height <= 36 ? 9.0 : 11.0);
+    final fontSize = height >= 48 ? 15.0 : (height <= 36 ? 12.5 : 13.5);
 
     Widget content = Row(
       mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
@@ -68,14 +68,11 @@ class SlateButton extends StatelessWidget {
           SizedBox(
             width: 14,
             height: 14,
-            child: CircularProgressIndicator(
-              strokeWidth: 1.8,
-              color: fg,
-            ),
+            child: CircularProgressIndicator(strokeWidth: 1.8, color: fg),
           ),
           const SizedBox(width: 7),
         ] else if (icon != null) ...[
-          Icon(icon, size: height <= 28 ? 13 : 16, color: fg),
+          Icon(icon, size: height >= 48 ? 21 : 16, color: fg),
           const SizedBox(width: 6),
         ],
         Flexible(
@@ -86,7 +83,7 @@ class SlateButton extends StatelessWidget {
             style: TextStyle(
               fontFamily: 'Inter',
               fontSize: fontSize,
-              fontWeight: FontWeight.w500,
+              fontWeight: FontWeight.w600,
               color: fg,
             ),
           ),
@@ -99,24 +96,30 @@ class SlateButton extends StatelessWidget {
       child: InkWell(
         onTap: disabled ? null : onPressed,
         borderRadius: BorderRadius.circular(radius),
-        child: Ink(
-          height: height,
-          padding: EdgeInsets.symmetric(horizontal: height <= 28 ? 10 : 13),
-          decoration: BoxDecoration(
-            color: disabled ? bg.withValues(alpha: 0.55) : bg,
-            borderRadius: BorderRadius.circular(radius),
-            border: border,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: height < 48 ? 48 : height, minWidth: 48),
+          child: Ink(
+            padding: EdgeInsets.symmetric(horizontal: height <= 28 ? 10 : 13),
+            decoration: BoxDecoration(
+              color: disabled ? bg.withValues(alpha: 0.55) : bg,
+              borderRadius: BorderRadius.circular(radius),
+              border: border,
+            ),
+            child: Center(widthFactor: expanded ? null : 1, child: content),
           ),
-          child: Center(widthFactor: expanded ? null : 1, child: content),
         ),
       ),
     );
 
-    return expanded ? SizedBox(width: double.infinity, child: child) : child;
+    return Semantics(
+      button: true,
+      enabled: !disabled,
+      child: expanded ? SizedBox(width: double.infinity, child: child) : child,
+    );
   }
 }
 
-/// Crisp 32×32 (or 26×26 small) square icon button.
+/// Compact only in grouped terminal controls.
 class SlateIconButton extends StatelessWidget {
   const SlateIconButton({
     super.key,
@@ -138,8 +141,8 @@ class SlateIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.slate;
-    final dim = small ? 28.0 : 34.0;
-    final rad = small ? 6.0 : 8.0;
+    const dim = 48.0;
+    final rad = small ? 10.0 : 14.0;
 
     final btn = Material(
       color: Colors.transparent,
@@ -150,7 +153,7 @@ class SlateIconButton extends StatelessWidget {
           width: dim,
           height: dim,
           decoration: BoxDecoration(
-            color: active ? c.accentTint : c.hover,
+            color: active ? c.accentTint : Colors.transparent,
             borderRadius: BorderRadius.circular(rad),
           ),
           child: Center(
@@ -164,17 +167,17 @@ class SlateIconButton extends StatelessWidget {
                       color: active ? c.accentText : c.text2,
                     ),
                   )
-                : Icon(
-                    icon,
-                    size: small ? 15 : 18,
-                    color: active ? c.accentText : c.text2,
-                  ),
+                : Icon(icon, size: small ? 18 : 21, color: active ? c.accentText : c.text2),
           ),
         ),
       ),
     );
 
-    return tooltip == null ? btn : Tooltip(message: tooltip!, child: btn);
+    return Semantics(
+      button: true,
+      enabled: onPressed != null,
+      child: tooltip == null ? btn : Tooltip(message: tooltip!, child: btn),
+    );
   }
 }
 
@@ -240,20 +243,15 @@ class SlateRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.slate;
     final inner = Container(
-      constraints: BoxConstraints(minHeight: minHeight),
+      constraints: BoxConstraints(minHeight: minHeight < 48 ? 48 : minHeight),
       padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
       decoration: BoxDecoration(
         color: backgroundColor,
-        border: showTopDivider
-            ? Border(top: BorderSide(color: c.lineSubtle, width: 1))
-            : null,
+        border: showTopDivider ? Border(top: BorderSide(color: c.lineSubtle, width: 1)) : null,
       ),
       child: Row(
         children: [
-          if (leading != null) ...[
-            leading!,
-            const SizedBox(width: 11),
-          ],
+          if (leading != null) ...[leading!, const SizedBox(width: 11)],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -281,14 +279,19 @@ class SlateRow extends StatelessWidget {
               ],
             ),
           ),
-          if (trailing != null) ...[
-            const SizedBox(width: 10),
-            trailing!,
-          ],
+          if (trailing != null) ...[const SizedBox(width: 10), trailing!],
         ],
       ),
     );
 
+    if (trailing case final SlateSwitch toggle) {
+      return MergeSemantics(
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(onTap: () => toggle.onChanged(!toggle.value), child: inner),
+        ),
+      );
+    }
     if (onTap == null) return inner;
     return Material(
       color: Colors.transparent,
@@ -321,15 +324,23 @@ class SlateTopHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.slate;
-    final dotColor = hostOnline
-        ? c.done
-        : (hostReconnecting ? c.input : c.failed);
+    final dotColor = hostOnline ? c.done : (hostReconnecting ? c.input : c.failed);
 
-    return SizedBox(
-      height: 40,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 50),
       child: Row(
         children: [
-          Text(title, style: SlateTypography.title(c)),
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: SlateTypography.title(c, size: 24),
+              ),
+            ),
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Align(
@@ -340,7 +351,7 @@ class SlateTopHeader extends StatelessWidget {
                   onTap: onTapHost,
                   borderRadius: BorderRadius.circular(14),
                   child: Ink(
-                    height: 28,
+                    height: 48,
                     padding: const EdgeInsets.symmetric(horizontal: 9),
                     decoration: BoxDecoration(
                       color: c.raised,
@@ -355,10 +366,7 @@ class SlateTopHeader extends StatelessWidget {
                           Container(
                             width: 7,
                             height: 7,
-                            decoration: BoxDecoration(
-                              color: dotColor,
-                              shape: BoxShape.circle,
-                            ),
+                            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
                           ),
                           const SizedBox(width: 6),
                           Flexible(
@@ -370,8 +378,7 @@ class SlateTopHeader extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 4),
-                          Icon(PhosphorIconsRegular.caretDown,
-                              size: 12, color: c.text3),
+                          Icon(PhosphorIconsRegular.caretDown, size: 12, color: c.text3),
                         ],
                       ),
                     ),
@@ -444,10 +451,7 @@ class SlateNotice extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 1),
-            child: leading,
-          ),
+          Padding(padding: const EdgeInsets.only(top: 1), child: leading),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -465,18 +469,12 @@ class SlateNotice extends StatelessWidget {
                 ),
                 if (body.isNotEmpty) ...[
                   const SizedBox(height: 2),
-                  Text(
-                    body,
-                    style: SlateTypography.data(c, color: c.text2),
-                  ),
+                  Text(body, style: SlateTypography.data(c, color: c.text2)),
                 ],
               ],
             ),
           ),
-          if (trailing != null) ...[
-            const SizedBox(width: 6),
-            trailing!,
-          ],
+          if (trailing != null) ...[const SizedBox(width: 6), trailing!],
         ],
       ),
     );
@@ -521,8 +519,8 @@ class SlateTextField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.slate;
-    final rad = compact ? 8.0 : 9.0;
-    final minH = compact ? 38.0 : 42.0;
+    final rad = compact ? 12.0 : 14.0;
+    const minH = 48.0;
     final field = TextField(
       controller: controller,
       minLines: minLines,
@@ -532,26 +530,21 @@ class SlateTextField extends StatelessWidget {
       textCapitalization: textCapitalization,
       onSubmitted: onSubmitted,
       onChanged: onChanged,
-      style: mono
-          ? SlateTypography.data(c, size: 12.5, color: c.text)
-          : SlateTypography.body(c),
+      style: mono ? SlateTypography.data(c, size: 12.5, color: c.text) : SlateTypography.body(c),
       cursorColor: c.accent,
       decoration: InputDecoration(
         filled: true,
-        fillColor: c.inset,
+        fillColor: c.sheet,
         hintText: hint,
         hintStyle: mono
             ? SlateTypography.data(c, size: 12, color: c.text3)
             : TextStyle(fontFamily: 'Inter', fontSize: 13, color: c.text3),
-        prefixIcon: prefixIcon == null
-            ? null
-            : Icon(prefixIcon, size: 15, color: c.text3),
+        prefixIcon: prefixIcon == null ? null : Icon(prefixIcon, size: 15, color: c.text3),
         prefixIconConstraints: const BoxConstraints(minWidth: 34),
         suffixIcon: suffixIcon,
         suffixIconConstraints: const BoxConstraints(minWidth: 32, minHeight: 32),
         isDense: true,
-        contentPadding:
-            EdgeInsets.symmetric(horizontal: 12, vertical: compact ? 9 : 11),
+        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: compact ? 9 : 11),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(rad),
           borderSide: BorderSide(color: error ? c.failed : c.line),
@@ -562,9 +555,6 @@ class SlateTextField extends StatelessWidget {
         ),
       ),
     );
-    if (maxLines == 1) {
-      return SizedBox(height: minH, child: field);
-    }
     return ConstrainedBox(
       constraints: BoxConstraints(minHeight: minH),
       child: field,
@@ -574,12 +564,7 @@ class SlateTextField extends StatelessWidget {
 
 /// Compact mono tag chip (`MAX`, `PRO`, `Live`, `Active`, `Automatic`).
 class SlateTag extends StatelessWidget {
-  const SlateTag({
-    super.key,
-    required this.label,
-    this.fg,
-    this.bg,
-  });
+  const SlateTag({super.key, required this.label, this.fg, this.bg});
 
   final String label;
   final Color? fg;
@@ -591,10 +576,7 @@ class SlateTag extends StatelessWidget {
     return Container(
       height: 19,
       padding: const EdgeInsets.symmetric(horizontal: 6),
-      decoration: BoxDecoration(
-        color: bg ?? c.accentTint,
-        borderRadius: BorderRadius.circular(5),
-      ),
+      decoration: BoxDecoration(color: bg ?? c.accentTint, borderRadius: BorderRadius.circular(5)),
       alignment: Alignment.center,
       child: Text(
         label,
@@ -611,12 +593,7 @@ class SlateTag extends StatelessWidget {
 
 /// Compact outlined inline action button (`Resume`, `Check`, `Use`).
 class SlateGoButton extends StatelessWidget {
-  const SlateGoButton({
-    super.key,
-    required this.label,
-    required this.onTap,
-    this.icon,
-  });
+  const SlateGoButton({super.key, required this.label, required this.onTap, this.icon});
 
   final String label;
   final VoidCallback onTap;
@@ -631,7 +608,7 @@ class SlateGoButton extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(7),
         child: Ink(
-          height: 28,
+          height: 48,
           padding: const EdgeInsets.symmetric(horizontal: 9),
           decoration: BoxDecoration(
             color: c.window,
@@ -641,10 +618,7 @@ class SlateGoButton extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (icon != null) ...[
-                Icon(icon, size: 12, color: c.text2),
-                const SizedBox(width: 5),
-              ],
+              if (icon != null) ...[Icon(icon, size: 12, color: c.text2), const SizedBox(width: 5)],
               Text(
                 label,
                 style: TextStyle(
@@ -682,52 +656,51 @@ class SlateSegmented<T> extends StatelessWidget {
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: c.inset,
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(13),
         border: Border.all(color: c.lineSubtle),
       ),
       child: Row(
         children: [
           for (final item in items)
             Expanded(
-              child: GestureDetector(
-                onTap: () => onChanged(item.$1),
-                behavior: HitTestBehavior.opaque,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 120),
-                  height: 30,
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  decoration: BoxDecoration(
-                    color: value == item.$1 ? c.raised : Colors.transparent,
-                    borderRadius: BorderRadius.circular(6),
-                    border: value == item.$1
-                        ? Border.all(color: c.lineSubtle)
-                        : null,
-                  ),
-                  alignment: Alignment.center,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          item.$2,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontFamily: 'Inter',
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: value == item.$1 ? c.text : c.text3,
+              child: Semantics(
+                button: true,
+                selected: value == item.$1,
+                child: GestureDetector(
+                  onTap: () => onChanged(item.$1),
+                  behavior: HitTestBehavior.opaque,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 120),
+                    constraints: const BoxConstraints(minHeight: 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    decoration: BoxDecoration(
+                      color: value == item.$1 ? c.accentTint : Colors.transparent,
+                      borderRadius: BorderRadius.circular(10),
+                      border: value == item.$1 ? Border.all(color: c.lineSubtle) : null,
+                    ),
+                    alignment: Alignment.center,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            item.$2,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: 'Inter',
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: value == item.$1 ? c.accentText : c.text3,
+                            ),
                           ),
                         ),
-                      ),
-                      if (item.$3 != null) ...[
-                        const SizedBox(width: 4),
-                        Text(
-                          '${item.$3}',
-                          style: SlateTypography.data(c, size: 10.5),
-                        ),
+                        if (item.$3 != null) ...[
+                          const SizedBox(width: 4),
+                          Text('${item.$3}', style: SlateTypography.data(c, size: 10.5)),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -740,11 +713,7 @@ class SlateSegmented<T> extends StatelessWidget {
 
 /// Crisp Slate 38×22 toggle switch (no bloated Material 3 thumb halo).
 class SlateSwitch extends StatelessWidget {
-  const SlateSwitch({
-    super.key,
-    required this.value,
-    required this.onChanged,
-  });
+  const SlateSwitch({super.key, required this.value, required this.onChanged});
 
   final bool value;
   final ValueChanged<bool> onChanged;
@@ -752,32 +721,35 @@ class SlateSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.slate;
-    return GestureDetector(
-      onTap: () => onChanged(!value),
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        width: 38,
-        height: 22,
-        padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(
-          color: value ? c.accent : c.lineStrong,
-          borderRadius: BorderRadius.circular(11),
-        ),
-        alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-        child: Container(
-          width: 18,
-          height: 18,
+    return Semantics(
+      toggled: value,
+      child: GestureDetector(
+        onTap: () => onChanged(!value),
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          width: 38,
+          height: 22,
+          padding: const EdgeInsets.all(2),
           decoration: BoxDecoration(
-            color: Colors.white,
-            shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.30),
-                blurRadius: 2,
-                offset: const Offset(0, 1),
-              ),
-            ],
+            color: value ? c.accent : c.lineStrong,
+            borderRadius: BorderRadius.circular(11),
+          ),
+          alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+          child: Container(
+            width: 18,
+            height: 18,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.30),
+                  blurRadius: 2,
+                  offset: const Offset(0, 1),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -807,21 +779,19 @@ class SlateQuotaMeter extends StatelessWidget {
     final barColor = pct == null
         ? c.accent
         : pct >= 90
-            ? c.limited
-            : pct >= 70
-                ? c.input
-                : c.accent;
+        ? c.limited
+        : pct >= 70
+        ? c.input
+        : c.accent;
 
     if (pct == null) {
       // Local-telemetry-only window (e.g. Antigravity CLI): clean label + tokens without a fake 0% bar.
-      return Row(
+      return Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: 8,
         children: [
           Text(label, style: SlateTypography.data(c)),
-          const Spacer(),
-          Text(
-            tokensLabel,
-            style: SlateTypography.data(c, color: c.text2),
-          ),
+          Text(tokensLabel, style: SlateTypography.data(c, color: c.text2)),
         ],
       );
     }
@@ -829,10 +799,13 @@ class SlateQuotaMeter extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 3,
           children: [
             Text(label, style: SlateTypography.data(c)),
-            const Spacer(),
             Text(
               '${pct.round()}% · $tokensLabel',
               style: SlateTypography.data(
@@ -842,14 +815,14 @@ class SlateQuotaMeter extends StatelessWidget {
               ),
             ),
             if (resetLabel != null && resetLabel!.isNotEmpty) ...[
-              const SizedBox(width: 6),
-              Icon(
-                PhosphorIconsRegular.clockCounterClockwise,
-                size: 11,
-                color: c.text3,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(PhosphorIconsRegular.clockCounterClockwise, size: 11, color: c.text3),
+                  const SizedBox(width: 3),
+                  Flexible(child: Text(resetLabel!, style: SlateTypography.data(c))),
+                ],
               ),
-              const SizedBox(width: 3),
-              Text(resetLabel!, style: SlateTypography.data(c)),
             ],
           ],
         ),
@@ -857,16 +830,13 @@ class SlateQuotaMeter extends StatelessWidget {
         ClipRRect(
           borderRadius: BorderRadius.circular(3),
           child: Container(
-            height: 5,
+            height: 7,
             color: c.active,
             alignment: Alignment.centerLeft,
             child: FractionallySizedBox(
               widthFactor: pct / 100.0,
               child: Container(
-                decoration: BoxDecoration(
-                  color: barColor,
-                  borderRadius: BorderRadius.circular(3),
-                ),
+                decoration: BoxDecoration(color: barColor, borderRadius: BorderRadius.circular(3)),
               ),
             ),
           ),
@@ -884,9 +854,6 @@ class SlateSectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      text.toUpperCase(),
-      style: SlateTypography.section(context.slate),
-    );
+    return Text(text.toUpperCase(), style: SlateTypography.section(context.slate));
   }
 }

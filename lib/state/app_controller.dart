@@ -17,6 +17,9 @@ enum ConnectionPhase { disconnected, connecting, connected, reconnecting, revoke
 
 enum InboxFilter { all, needsYou, finished }
 
+/// The desktop takes text and Enter in two separate requests.
+enum TerminalDelivery { sent, notSent, enterUnconfirmed }
+
 /// Central application state controller coordinating paired hosts, real-time SSE
 /// streaming, agent control actions, inbox triage, quotas, and settings.
 class AppController extends ChangeNotifier {
@@ -29,10 +32,10 @@ class AppController extends ChangeNotifier {
     this.loadPlatformInfo = false,
     this.enterDelay = const Duration(milliseconds: 220),
     this.menuKeyDelay = const Duration(milliseconds: 75),
-  })  : _api = api,
-        _storage = storage,
-        _notifications = notifications,
-        updater = updater ?? ApkUpdater();
+  }) : _api = api,
+       _storage = storage,
+       _notifications = notifications,
+       updater = updater ?? ApkUpdater();
 
   final CompanionApi _api;
   final StorageBackend _storage;
@@ -53,7 +56,7 @@ class AppController extends ChangeNotifier {
   ApkReleaseInfo? _availableUpdate;
   ApkReleaseInfo? get availableUpdate => _availableUpdate;
 
-  String _appVersion = '0.3.8';
+  String _appVersion = '0.5.0';
   String get appVersion => _appVersion;
 
   bool _bootstrapped = false;
@@ -87,6 +90,9 @@ class AppController extends ChangeNotifier {
   CompanionSnapshot get snapshot => _snapshot;
 
   int? _selectedPaneId;
+  NotificationTarget? _notificationTarget;
+  int _notificationNavigation = 0;
+  int get notificationNavigation => _notificationNavigation;
   CompanionPane? get selectedPane {
     if (_snapshot.panes.isEmpty) return null;
     for (final p in _snapshot.panes) {
@@ -97,6 +103,13 @@ class AppController extends ChangeNotifier {
 
   int _tabIndex = 0;
   int get tabIndex => _tabIndex;
+  int? _fullscreenPaneId;
+  int? get fullscreenPaneId => _fullscreenPaneId;
+
+  void setFullscreen(int? paneId) {
+    _fullscreenPaneId = paneId;
+    notifyListeners();
+  }
 
   InboxFilter _inboxFilter = InboxFilter.all;
   InboxFilter get inboxFilter => _inboxFilter;
@@ -127,7 +140,10 @@ class AppController extends ChangeNotifier {
   bool _appInBackground = false;
   DateTime? _pausedAt;
   DateTime? _lastStreamActivityAt;
-  bool _connecting = false;
+  int _hostEpoch = 0;
+  int? _connectingEpoch;
+  int get hostEpoch => _hostEpoch;
+  bool _current(int epoch) => !_disposed && epoch == _hostEpoch;
   bool _disposed = false;
   Future<void> _sendQueue = Future<void>.value();
 
@@ -175,6 +191,38 @@ class AppController extends ChangeNotifier {
   bool _pendingSpawnIsShell = false;
   Set<int> _paneIdsBeforeSpawn = const {};
 
+  // Pane IDs, queued writes, answers and notifications belong to one desktop.
+  void _resetHostState() {
+    _hostEpoch++;
+    _cancelStream();
+    _demoActionTimer?.cancel();
+    _sendQueue = Future<void>.value();
+    _snapshot = const CompanionSnapshot();
+    _hasSnapshotForHost = false;
+    _selectedPaneId = null;
+    _notificationTarget = null;
+    _fullscreenPaneId = null;
+    _projectQuery = '';
+    _inboxFilter = InboxFilter.all;
+    _activeEndpointUrl = null;
+    _activeEndpointHostId = null;
+    _pendingSpawnProjectId = null;
+    _pendingSpawnIsShell = false;
+    _paneIdsBeforeSpawn = const {};
+    _locallyOpenedShellIds.clear();
+    _notifiedSignatures.clear();
+    _pendingAnswers.clear();
+    for (final timer in _pendingAnswerTimers.values) {
+      timer.cancel();
+    }
+    _pendingAnswerTimers.clear();
+    _consecutiveFailures = _backoffAttempt = _retryCountdownSec = 0;
+    _connectionError = null;
+    _phase = ConnectionPhase.connecting;
+    _toastTimer?.cancel();
+    _toastMessage = null;
+  }
+
   // Shells explicitly opened from mobile (fallback for older desktop <v0.3.16
   // that does not yet emit `remote_opened: true`)
   final Set<int> _locallyOpenedShellIds = {};
@@ -184,44 +232,109 @@ class AppController extends ChangeNotifier {
     _settings = await _storage.loadSettings();
     _hosts = await _storage.loadHosts();
     _activeHostId = await _storage.loadActiveHostId();
-    await _notifications.init(_handleNotificationAction);
-    if (loadPlatformInfo) {
-      try {
-        final info = await PackageInfo.fromPlatform()
-            .timeout(const Duration(seconds: 2));
-        if (info.version.isNotEmpty) _appVersion = info.version;
-      } catch (_) {}
-    }
+    await _notifications.init(_openNotification);
+    if (_disposed) return;
     _bootstrapped = true;
     notifyListeners();
-
-    if (autoCheckUpdates) {
-      unawaited(checkForApkUpdates(silent: true));
-    }
+    unawaited(_loadVersionAndCheckUpdates());
 
     if (_hosts.isNotEmpty) {
       await _connectActiveHost();
     }
   }
 
-  Future<void> _handleNotificationAction(
-    String actionId,
-    int paneId, {
-    String? profileId,
-  }) async {
-    if (actionId == 'approve') {
-      await sendQuickAction(paneId, 'approve', skipBiometric: true);
-    } else if (actionId == 'reject') {
-      await sendQuickAction(paneId, 'reject', skipBiometric: true);
-    } else if (actionId == 'failover' && profileId != null) {
-      await switchProfile(paneId, profileId);
-    } else {
-      focusPane(paneId);
+  Future<void> _loadVersionAndCheckUpdates() async {
+    if (loadPlatformInfo) {
+      try {
+        final info = await PackageInfo.fromPlatform().timeout(const Duration(seconds: 2));
+        if (_disposed) return;
+        if (info.version.isNotEmpty) _appVersion = info.version;
+        notifyListeners();
+      } catch (_) {}
     }
+    if (autoCheckUpdates && !_disposed) {
+      await checkForApkUpdates(silent: true);
+    }
+  }
+
+  Future<bool> _requestNotifications({bool preview = false}) async {
+    if (_disposed ||
+        (!preview && !_settings.notifInput && !_settings.notifLimit && !_settings.notifFailed)) {
+      return false;
+    }
+    try {
+      if (await _notifications.requestPermission()) return true;
+    } on PlatformException {
+      // Android may not have an activity attached when returning from pairing.
+    }
+    showToast('Enable TernaryCode notifications in Android settings.');
+    return false;
+  }
+
+  Future<void> _openNotification(
+    NotificationTarget target, {
+    NotificationAction action = NotificationAction.open,
+  }) async {
+    if (_disposed || isDemoMode) return;
+    if (activeHost?.id != target.hostId) {
+      showToast('This alert belongs to another computer.');
+      return;
+    }
+    if (!_hasSnapshotForHost || _phase != ConnectionPhase.connected) {
+      _notificationTarget = target;
+      return;
+    }
+    final pane = _reviewNotification(target);
+    notifyListeners();
+    if (pane == null || action == NotificationAction.open) return;
+    if (action == NotificationAction.failover) {
+      final profile = target.nextProfileId;
+      if (profile != null &&
+          target.limitFrom != null &&
+          target.limitReset != null &&
+          pane.rateLimit != null &&
+          _settings.notifLimit) {
+        await switchProfile(pane.id, profile, expectedLimit: pane.rateLimit);
+      }
+      return;
+    }
+    final prompt = pane.prompt;
+    if (prompt == null ||
+        prompt.id != target.promptId ||
+        !prompt.canAnswerFromNotification ||
+        pane.rateLimit != null ||
+        !_settings.notifInput) {
+      return;
+    }
+    final option = action == NotificationAction.approve
+        ? prompt.firstWhereRole(OptionRole.allow)
+        : prompt.denyOption;
+    if (option != null) await answerPrompt(pane.id, prompt, option: option.index);
+  }
+
+  CompanionPane? _reviewNotification(NotificationTarget target) {
+    final pane = _snapshot.panes.where((p) => p.id == target.paneId).firstOrNull;
+    if (pane == null) {
+      showToast('This session has ended.');
+      return null;
+    }
+    _notificationNavigation++;
+    _fullscreenPaneId = null;
+    _tabIndex = 0;
+    _selectedPaneId = target.paneId;
+    if ((target.promptId != null && pane.prompt?.id != target.promptId) ||
+        (target.limitFrom != null &&
+            (pane.rateLimit?.fromProfile != target.limitFrom ||
+                pane.rateLimit?.resetsAtUnix != target.limitReset))) {
+      showToast('The request changed. Review the current session.');
+      return null;
+    }
+    return pane;
   }
 
   void setTab(int index) {
     if (_tabIndex == index) return;
+    _fullscreenPaneId = null;
     _tabIndex = index;
     notifyListeners();
   }
@@ -232,6 +345,7 @@ class AppController extends ChangeNotifier {
   }
 
   void focusPane(int paneId) {
+    _fullscreenPaneId = null;
     _selectedPaneId = paneId;
     _tabIndex = 0;
     notifyListeners();
@@ -248,6 +362,7 @@ class AppController extends ChangeNotifier {
   }
 
   void showToast(String msg) {
+    if (_disposed) return;
     _toastMessage = msg;
     _toastTimer?.cancel();
     _toastTimer = Timer(const Duration(milliseconds: 2600), () {
@@ -260,9 +375,7 @@ class AppController extends ChangeNotifier {
   void _triggerHaptic({bool strong = false}) {
     if (!_settings.haptics) return;
     try {
-      final fut = strong
-          ? HapticFeedback.mediumImpact()
-          : HapticFeedback.lightImpact();
+      final fut = strong ? HapticFeedback.mediumImpact() : HapticFeedback.lightImpact();
       fut.catchError((_) {});
     } catch (_) {
       // Safe no-op in headless/background contexts without a ServicesBinding.
@@ -274,8 +387,7 @@ class AppController extends ChangeNotifier {
   /// leaving the user staring at a stale "Retry now" countdown.
   void onAppLifecycleChanged(AppLifecycleState state) {
     if (_disposed || !isPaired || isDemoMode) return;
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       _appInBackground = true;
       _pausedAt = DateTime.now();
       if (!_settings.keepAlive) {
@@ -299,16 +411,13 @@ class AppController extends ChangeNotifier {
       _pausedAt = null;
       if (_phase == ConnectionPhase.revoked) return;
 
-      final pausedLong = wasPaused != null &&
-          DateTime.now().difference(wasPaused) >= const Duration(seconds: 4);
-      final staleStream = _lastStreamActivityAt == null ||
-          DateTime.now().difference(_lastStreamActivityAt!) >=
-              const Duration(seconds: 12);
+      final pausedLong =
+          wasPaused != null && DateTime.now().difference(wasPaused) >= const Duration(seconds: 4);
+      final staleStream =
+          _lastStreamActivityAt == null ||
+          DateTime.now().difference(_lastStreamActivityAt!) >= const Duration(seconds: 12);
 
-      if (_phase != ConnectionPhase.connected ||
-          _sseSub == null ||
-          pausedLong ||
-          staleStream) {
+      if (_phase != ConnectionPhase.connected || _sseSub == null || pausedLong || staleStream) {
         _backoffAttempt = 0;
         _consecutiveFailures = 0;
         unawaited(_connectActiveHost(silent: _hasSnapshotForHost));
@@ -331,7 +440,7 @@ class AppController extends ChangeNotifier {
 
   /// Launches the interactive Slate demo workspace so users can preview every screen immediately.
   Future<void> enterDemoMode() async {
-    _cancelStream();
+    _resetHostState();
     _hosts = DemoFixtures.hosts();
     _activeHostId = _hosts.first.id;
     _snapshot = DemoFixtures.snapshot();
@@ -341,7 +450,16 @@ class AppController extends ChangeNotifier {
     _phase = ConnectionPhase.connected;
     _connectionError = null;
     _tabIndex = 0;
-    showToast('Demo mode active · MacBook Pro');
+    notifyListeners();
+  }
+
+  void exitDemoMode() {
+    if (!isDemoMode) return;
+    _resetHostState();
+    _hosts = [];
+    _activeHostId = null;
+    _phase = ConnectionPhase.disconnected;
+    _tabIndex = 0;
     notifyListeners();
   }
 
@@ -356,10 +474,8 @@ class AppController extends ChangeNotifier {
     // Allow pasting a full pairing URL (`https://.../r/tc.../?pair=CODE&lan=...`)
     // directly into Manual Pairing too.
     final parsedFull = ParsedPairingQr.tryParse(rawUrl);
-    final normalized =
-        parsedFull?.baseUrl ?? ParsedPairingQr.normalizeBaseUrl(rawUrl);
-    final effectiveCode =
-        code.trim().isNotEmpty ? code.trim() : (parsedFull?.code ?? '');
+    final normalized = parsedFull?.baseUrl ?? ParsedPairingQr.normalizeBaseUrl(rawUrl);
+    final effectiveCode = code.trim().isNotEmpty ? code.trim() : (parsedFull?.code ?? '');
     final normalizedLan = lanUrl != null && lanUrl.trim().isNotEmpty
         ? ParsedPairingQr.normalizeBaseUrl(lanUrl)
         : parsedFull?.lanUrl;
@@ -394,22 +510,16 @@ class AppController extends ChangeNotifier {
           );
         }
       } else {
-        result = await _api.pair(
-          baseUrl: normalized,
-          code: effectiveCode,
-          deviceName: deviceName,
-        );
+        result = await _api.pair(baseUrl: normalized, code: effectiveCode, deviceName: deviceName);
       }
 
       // Fetch initial state right away to populate host OS & panes.
       String hostOs = 'Mac';
       CompanionSnapshot initialSnap = const CompanionSnapshot();
       int? latencyMs;
+      StateFetchResult? fetched;
       try {
-        final fetched = await _api.fetchState(
-          baseUrl: pairEndpoint,
-          token: result.deviceToken,
-        );
+        fetched = await _api.fetchState(baseUrl: pairEndpoint, token: result.deviceToken);
         initialSnap = fetched.snapshot;
         hostOs = fetched.snapshot.hostOs;
         latencyMs = fetched.latencyMs;
@@ -420,8 +530,8 @@ class AppController extends ChangeNotifier {
       final hostName = isRelay
           ? '$hostOs · Cloudflare'
           : (hostOs == 'Mac'
-              ? 'Mac · ${uri.host}'
-              : (uri.host.isNotEmpty ? uri.host : 'TernaryCode'));
+                ? 'Mac · ${uri.host}'
+                : (uri.host.isNotEmpty ? uri.host : 'TernaryCode'));
 
       final hostId = 'host-${DateTime.now().millisecondsSinceEpoch}';
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
@@ -439,32 +549,21 @@ class AppController extends ChangeNotifier {
         lastSeenUnix: now,
       );
 
-      // Remove demo hosts if switching to a real paired host.
-      _hosts = _hosts.where((h) => !h.isDemo).toList();
-      _hosts.removeWhere((h) => h.baseUrl == normalized);
-      _hosts.insert(0, newHost);
+      final paired = [newHost, ..._hosts.where((h) => !h.isDemo && h.baseUrl != normalized)];
+      await _storage.writeToken(hostId, result.deviceToken);
+      await _storage.saveHosts(paired);
+      await _storage.saveActiveHostId(hostId);
+      if (_disposed) return null;
+      _resetHostState();
+      _hosts = paired;
       _activeHostId = hostId;
       _activeEndpointHostId = hostId;
       _activeEndpointUrl = pairEndpoint;
-      _locallyOpenedShellIds.clear();
-      final filteredInitial = initialSnap.copyWith(
-        panes: initialSnap.panes.where((p) => !p.isBareIdleShell).toList(),
-      );
-      _snapshot = filteredInitial;
-      _hasSnapshotForHost = true;
-      _consecutiveFailures = 0;
-      _selectedPaneId = filteredInitial.panes.isNotEmpty
-          ? filteredInitial.panes.first.id
-          : null;
-
-      await _storage.writeToken(hostId, result.deviceToken);
-      await _storage.saveHosts(_hosts);
-      await _storage.saveActiveHostId(hostId);
-
       _triggerHaptic(strong: true);
       _tabIndex = 0;
       showToast('Paired with $hostName · Keystore saved');
-      await _connectActiveHost();
+      await _connectActiveHost(pairedSnapshot: fetched);
+      unawaited(_requestNotifications());
       return null;
     } on CompanionApiException catch (e) {
       return e.message;
@@ -480,16 +579,15 @@ class AppController extends ChangeNotifier {
     final idx = _hosts.indexWhere((h) => h.id == hostId);
     if (idx == -1) return;
 
+    _resetHostState();
+    final epoch = _hostEpoch;
     _activeHostId = hostId;
-    _activeEndpointHostId = null;
-    _activeEndpointUrl = null;
-    _hasSnapshotForHost = false;
-    _consecutiveFailures = 0;
-    _backoffAttempt = 0;
-    _locallyOpenedShellIds.clear();
+    _tabIndex = 0;
     final target = _hosts[idx];
     if (!target.isDemo) {
+      notifyListeners();
       await _storage.saveActiveHostId(hostId);
+      if (!_current(epoch)) return;
     }
 
     if (target.isDemo) {
@@ -519,9 +617,7 @@ class AppController extends ChangeNotifier {
     if (host == null) return;
     if (host.isDemo) {
       _hosts = _hosts
-          .map((h) => h.id == host.id
-              ? h.copyWith(online: true, latencyMs: 18, paneCount: 4)
-              : h)
+          .map((h) => h.id == host.id ? h.copyWith(online: true, latencyMs: 18, paneCount: 4) : h)
           .toList();
       _phase = ConnectionPhase.connected;
       _hasSnapshotForHost = true;
@@ -541,25 +637,23 @@ class AppController extends ChangeNotifier {
   Future<void> unpairActiveHost() async {
     final host = activeHost;
     if (host == null) return;
-    _cancelStream();
+    _resetHostState();
+    final epoch = _hostEpoch;
+    notifyListeners();
     if (!host.isDemo) {
       await _storage.deleteToken(host.id);
+      if (!_current(epoch)) return;
     }
     _hosts = _hosts.where((h) => h.id != host.id).toList();
     _activeHostId = _hosts.isEmpty ? null : _hosts.first.id;
-    _activeEndpointHostId = null;
-    _activeEndpointUrl = null;
-    _snapshot = const CompanionSnapshot();
-    _hasSnapshotForHost = false;
-    _consecutiveFailures = 0;
-    _locallyOpenedShellIds.clear();
-    _selectedPaneId = null;
+    _tabIndex = 0;
     _phase = ConnectionPhase.disconnected;
     _connectionError = null;
 
     if (!host.isDemo) {
       await _storage.saveHosts(_hosts);
       await _storage.saveActiveHostId(_activeHostId);
+      if (!_current(epoch)) return;
     }
     showToast('Unpaired ${host.name}');
     notifyListeners();
@@ -581,21 +675,30 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> _connectActiveHost({bool silent = false}) async {
-    if (_connecting) return;
-    _connecting = true;
+  Future<void> _connectActiveHost({bool silent = false, StateFetchResult? pairedSnapshot}) async {
+    final epoch = _hostEpoch;
+    if (_connectingEpoch == epoch) return;
+    _connectingEpoch = epoch;
     try {
       _cancelStream();
       final host = activeHost;
       if (host == null) return;
       if (host.isDemo) {
-        _phase = ConnectionPhase.connected;
-        _hasSnapshotForHost = true;
+        _phase = host.online ? ConnectionPhase.connected : ConnectionPhase.reconnecting;
+        _hasSnapshotForHost = host.online;
+        if (host.online) _applySnapshot(host.id, DemoFixtures.snapshot());
         notifyListeners();
         return;
       }
 
-      final token = await _storage.readToken(host.id);
+      final String? token;
+      try {
+        token = await _storage.readToken(host.id);
+      } on PlatformException {
+        if (_current(epoch)) _scheduleReconnect(host.id, 'Could not access Android Keystore.');
+        return;
+      }
+      if (!_current(epoch)) return;
       if (token == null || token.isEmpty) {
         _phase = ConnectionPhase.revoked;
         _connectionError = 'Missing Keystore token. Please pair again.';
@@ -613,9 +716,10 @@ class AppController extends ChangeNotifier {
       // Prefer direct Wi-Fi LAN (fast 1.5s probe, 0 Cloudflare quota) whenever
       // a `lanUrl` is stored, seamlessly falling back to `host.baseUrl` (Relay)
       // when away on 4G/5G or another network.
-      String chosenUrl = host.baseUrl;
-      StateFetchResult? initial;
-      if (host.lanUrl != null &&
+      String chosenUrl = pairedSnapshot == null ? host.baseUrl : _effectiveBaseUrl(host);
+      StateFetchResult? initial = pairedSnapshot;
+      if (initial == null &&
+          host.lanUrl != null &&
           host.lanUrl!.isNotEmpty &&
           host.lanUrl != host.baseUrl) {
         try {
@@ -626,7 +730,7 @@ class AppController extends ChangeNotifier {
           );
           chosenUrl = host.lanUrl!;
         } on CompanionApiException catch (e) {
-          if (_disposed || activeHost?.id != host.id) return;
+          if (!_current(epoch)) return;
           if (e.isUnauthorized) {
             _markRevoked(host.id, e.message);
             return;
@@ -640,7 +744,7 @@ class AppController extends ChangeNotifier {
           initial = await _api.fetchState(baseUrl: host.baseUrl, token: token);
           chosenUrl = host.baseUrl;
         } on CompanionApiException catch (e) {
-          if (_disposed || activeHost?.id != host.id) return;
+          if (!_current(epoch)) return;
           if (e.isUnauthorized) {
             _markRevoked(host.id, e.message);
             return;
@@ -650,13 +754,11 @@ class AppController extends ChangeNotifier {
         }
       }
 
-      if (_disposed || activeHost?.id != host.id) return;
+      if (!_current(epoch)) return;
       _activeEndpointHostId = host.id;
       _activeEndpointUrl = chosenUrl;
       final activeVia = PairedHost.inferTransport(chosenUrl);
-      _hosts = _hosts
-          .map((h) => h.id == host.id ? h.copyWith(via: activeVia) : h)
-          .toList();
+      _hosts = _hosts.map((h) => h.id == host.id ? h.copyWith(via: activeVia) : h).toList();
 
       _applySnapshot(host.id, initial.snapshot, latencyMs: initial.latencyMs);
       _phase = ConnectionPhase.connected;
@@ -669,49 +771,49 @@ class AppController extends ChangeNotifier {
 
       _sseSub = _api
           .subscribeEvents(
-        baseUrl: chosenUrl,
-        token: token,
-        onKeepAlive: () {
-          if (_disposed || activeHost?.id != host.id) return;
-          _lastStreamActivityAt = DateTime.now();
-          _backoffAttempt = 0;
-          _consecutiveFailures = 0;
-          if (_phase != ConnectionPhase.connected) {
-            _phase = ConnectionPhase.connected;
-            _connectionError = null;
-            notifyListeners();
-          }
-        },
-      )
+            baseUrl: chosenUrl,
+            token: token,
+            onKeepAlive: () {
+              if (!_current(epoch)) return;
+              _lastStreamActivityAt = DateTime.now();
+              _backoffAttempt = 0;
+              _consecutiveFailures = 0;
+              if (_phase != ConnectionPhase.connected) {
+                _phase = ConnectionPhase.connected;
+                _connectionError = null;
+                notifyListeners();
+              }
+            },
+          )
           .listen(
-        (snap) {
-          if (_disposed || activeHost?.id != host.id) return;
-          _lastStreamActivityAt = DateTime.now();
-          _backoffAttempt = 0;
-          _consecutiveFailures = 0;
-          _hasSnapshotForHost = true;
-          _phase = ConnectionPhase.connected;
-          _connectionError = null;
-          _applySnapshot(host.id, snap);
-          notifyListeners();
-        },
-        onError: (Object err) {
-          if (_disposed || activeHost?.id != host.id) return;
-          if (err is CompanionApiException && err.isUnauthorized) {
-            _markRevoked(host.id, err.message);
-            return;
-          }
-          _scheduleReconnect(host.id, err.toString());
-        },
-        onDone: () {
-          if (_disposed || activeHost?.id != host.id) return;
-          if (_phase != ConnectionPhase.revoked) {
-            _scheduleReconnect(host.id, 'Event stream closed');
-          }
-        },
-      );
+            (snap) {
+              if (!_current(epoch)) return;
+              _lastStreamActivityAt = DateTime.now();
+              _backoffAttempt = 0;
+              _consecutiveFailures = 0;
+              _hasSnapshotForHost = true;
+              _phase = ConnectionPhase.connected;
+              _connectionError = null;
+              _applySnapshot(host.id, snap);
+              notifyListeners();
+            },
+            onError: (Object err) {
+              if (!_current(epoch)) return;
+              if (err is CompanionApiException && err.isUnauthorized) {
+                _markRevoked(host.id, err.message);
+                return;
+              }
+              _scheduleReconnect(host.id, err.toString());
+            },
+            onDone: () {
+              if (!_current(epoch)) return;
+              if (_phase != ConnectionPhase.revoked) {
+                _scheduleReconnect(host.id, 'Event stream closed');
+              }
+            },
+          );
     } finally {
-      _connecting = false;
+      if (_connectingEpoch == epoch) _connectingEpoch = null;
     }
   }
 
@@ -747,9 +849,7 @@ class AppController extends ChangeNotifier {
 
     // Never let untouched idle default shells (`zsh · Idle`) pollute ACTIVE/Live.
     final visiblePanes = rawSnap.panes
-        .where(
-          (p) => !p.isBareIdleShell || _locallyOpenedShellIds.contains(p.id),
-        )
+        .where((p) => !p.isBareIdleShell || _locallyOpenedShellIds.contains(p.id))
         .toList();
     final snap = rawSnap.copyWith(panes: visiblePanes);
     _snapshot = snap;
@@ -766,9 +866,13 @@ class AppController extends ChangeNotifier {
       _selectedPaneId = autoFocusId;
     }
 
-    if (_selectedPaneId == null ||
-        !snap.panes.any((p) => p.id == _selectedPaneId)) {
+    if (_selectedPaneId == null || !snap.panes.any((p) => p.id == _selectedPaneId)) {
       _selectedPaneId = snap.panes.isNotEmpty ? snap.panes.first.id : null;
+    }
+    final target = _notificationTarget;
+    if (target != null) {
+      _notificationTarget = null;
+      _reviewNotification(target);
     }
 
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
@@ -786,16 +890,15 @@ class AppController extends ChangeNotifier {
     _dispatchTransitionNotifications(prev, snap);
   }
 
-  void _dispatchTransitionNotifications(
-    CompanionSnapshot prev,
-    CompanionSnapshot next,
-  ) {
+  void _dispatchTransitionNotifications(CompanionSnapshot prev, CompanionSnapshot next) {
+    final hostId = activeHost?.id;
+    if (hostId == null || isDemoMode) return;
     final activeIds = next.panes.map((p) => p.id).toSet();
     _notifiedSignatures.removeWhere((id, _) => !activeIds.contains(id));
 
     for (final pane in next.panes) {
       final sig =
-          '${pane.status}|${pane.rateLimit?.fromProfile ?? ''}|${pane.message ?? ''}|${pane.prompt?.id ?? ''}';
+          '${pane.effectiveStatus}|${pane.rateLimit?.fromProfile ?? ''}|${pane.message ?? ''}|${pane.prompt?.id ?? ''}';
       if (_notifiedSignatures[pane.id] == sig) continue;
 
       final hadPrev = prev.panes.any((p) => p.id == pane.id);
@@ -805,8 +908,7 @@ class AppController extends ChangeNotifier {
       final asked = pane.prompt;
       // Once when the agent starts asking (not again for each step of a question being
       // answered, nor while an answer is being sent).
-      final askedBefore =
-          prev.panes.where((p) => p.id == pane.id).firstOrNull?.prompt != null;
+      final askedBefore = prev.panes.where((p) => p.id == pane.id).firstOrNull?.prompt != null;
       if (asked != null) {
         if (asked.kind != PromptKind.select &&
             !askedBefore &&
@@ -814,14 +916,18 @@ class AppController extends ChangeNotifier {
             _settings.notifInput) {
           // What is asked, read from the agent's screen ("Bash command · npm test").
           _notifications.showApprovalAlert(
+            hostId: hostId,
+            promptId: asked.id,
+            quickActions: asked.canAnswerFromNotification && pane.rateLimit == null,
             paneId: pane.id,
             project: pane.projectName,
             agent: pane.label,
             command: asked.summary,
           );
         }
-      } else if (pane.status == 'needs_input' && _settings.notifInput) {
+      } else if (pane.effectiveStatus == 'needs_input' && _settings.notifInput) {
         _notifications.showApprovalAlert(
+          hostId: hostId,
           paneId: pane.id,
           project: pane.projectName,
           agent: pane.label,
@@ -830,6 +936,8 @@ class AppController extends ChangeNotifier {
       } else if (pane.rateLimit != null && _settings.notifLimit) {
         final healthy = next.healthyProfilesFor(pane);
         _notifications.showRateLimitAlert(
+          hostId: hostId,
+          limitReset: pane.rateLimit!.resetsAtUnix,
           paneId: pane.id,
           project: pane.projectName,
           fromProfile: pane.rateLimit!.fromProfile,
@@ -838,6 +946,7 @@ class AppController extends ChangeNotifier {
         );
       } else if (pane.status == 'failed' && _settings.notifFailed) {
         _notifications.showFailedAlert(
+          hostId: hostId,
           paneId: pane.id,
           project: pane.projectName,
           title: pane.statusLabel,
@@ -851,9 +960,7 @@ class AppController extends ChangeNotifier {
     _cancelStream();
     _phase = ConnectionPhase.revoked;
     _connectionError = message;
-    _hosts = _hosts
-        .map((h) => h.id == hostId ? h.copyWith(online: false) : h)
-        .toList();
+    _hosts = _hosts.map((h) => h.id == hostId ? h.copyWith(online: false) : h).toList();
     notifyListeners();
   }
 
@@ -870,9 +977,7 @@ class AppController extends ChangeNotifier {
     }
 
     _consecutiveFailures++;
-    _hosts = _hosts
-        .map((h) => h.id == hostId ? h.copyWith(online: false) : h)
-        .toList();
+    _hosts = _hosts.map((h) => h.id == hostId ? h.copyWith(online: false) : h).toList();
     _phase = ConnectionPhase.reconnecting;
 
     // First retry fires almost immediately (350ms) so momentary Wi-Fi roams or
@@ -907,6 +1012,7 @@ class AppController extends ChangeNotifier {
   }
 
   void _handleActionError(String hostId, CompanionApiException e) {
+    if (_disposed || activeHost?.id != hostId) return;
     if (e.isUnauthorized) {
       _markRevoked(hostId, e.message);
     } else if (e.isNetwork && _phase == ConnectionPhase.connected) {
@@ -926,14 +1032,30 @@ class AppController extends ChangeNotifier {
 
   // ---------------------------------------------------------------- Actions
 
-  Future<void> sendQuickAction(
-    int paneId,
-    String action, {
-    bool skipBiometric = false,
-  }) async {
-    if (action == 'approve' && _settings.biometric && !skipBiometric) {
-      final ok = await _notifications
-          .authenticateBiometric('Confirm approval for agent command');
+  bool _readyForAction([int? paneId]) {
+    if (!_hasSnapshotForHost || _phase != ConnectionPhase.connected) {
+      showToast('Not connected. Check the computer and try again.');
+      return false;
+    }
+    if (paneId != null && !_snapshot.panes.any((p) => p.id == paneId)) {
+      showToast('This session has ended.');
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> sendQuickAction(int paneId, String action) async {
+    final epoch = _hostEpoch;
+    if (!_readyForAction(paneId)) return;
+    final original = _snapshot.panes.firstWhere((p) => p.id == paneId);
+    final answering = action == 'approve' || action == 'reject';
+    if (answering && !original.canAnswerLegacyApproval) {
+      showToast('Review the current question before answering.');
+      return;
+    }
+    if (action == 'approve' && _settings.biometric) {
+      final ok = await _notifications.authenticateBiometric('Confirm approval for agent command');
+      if (!_current(epoch)) return;
       if (!ok) {
         showToast('Approval cancelled');
         return;
@@ -950,7 +1072,12 @@ class AppController extends ChangeNotifier {
     final host = activeHost;
     if (host == null) return;
     final token = await _storage.readToken(host.id);
-    if (token == null) return;
+    if (token == null || !_current(epoch) || !_readyForAction(paneId)) return;
+    final current = _snapshot.panes.firstWhere((p) => p.id == paneId);
+    if (answering && (!current.canAnswerLegacyApproval || current.message != original.message)) {
+      showToast('Review the current question before answering.');
+      return;
+    }
 
     try {
       await _api.sendQuickAction(
@@ -959,16 +1086,17 @@ class AppController extends ChangeNotifier {
         paneId: paneId,
         action: action,
       );
+      if (!_current(epoch)) return;
       if (action == 'dismiss_limit') {
         _optimisticallyDismissRateLimit(paneId);
       }
       final verb = action == 'approve'
           ? 'Approved'
           : action == 'reject'
-              ? 'Rejected'
-              : action == 'dismiss_limit'
-                  ? 'Dismissed rate-limit notice'
-                  : 'Interrupted (^C)';
+          ? 'Rejected'
+          : action == 'dismiss_limit'
+          ? 'Dismissed rate-limit notice'
+          : 'Interrupted (^C)';
       showToast(verb);
     } on CompanionApiException catch (e) {
       _handleActionError(host.id, e);
@@ -976,8 +1104,7 @@ class AppController extends ChangeNotifier {
   }
 
   /// Whether an answer to `promptId` was sent and the desktop still shows that question.
-  bool isAnswering(int paneId, String promptId) =>
-      _pendingAnswers[paneId] == promptId;
+  bool isAnswering(int paneId, String promptId) => _pendingAnswers[paneId] == promptId;
 
   /// Answers the question the agent in `paneId` asks (desktop 0.3.35+): option `option` (with
   /// `text` for a typed answer or a note after a No), the ticks of a list of several (`checked`),
@@ -992,16 +1119,27 @@ class AppController extends ChangeNotifier {
     List<int>? checked,
     bool cancel = false,
   }) async {
-    final chosen = option != null && option >= 0 && option < prompt.options.length
-        ? prompt.options[option]
-        : null;
-    final approving = !cancel &&
+    final epoch = _hostEpoch;
+    if (isAnswering(paneId, prompt.id)) return false;
+    bool sameQuestion() {
+      if (!_current(epoch) || !_readyForAction(paneId)) return false;
+      if (_snapshot.panes.firstWhere((p) => p.id == paneId).prompt?.id == prompt.id) return true;
+      showToast('That question changed — showing the current one');
+      return false;
+    }
+
+    if (!sameQuestion()) return false;
+    final chosen = prompt.options.where((o) => o.index == option).firstOrNull;
+    final approving =
+        !cancel &&
         chosen != null &&
         chosen.isAllow &&
-        (prompt.kind == PromptKind.permission || prompt.kind == PromptKind.plan);
+        (prompt.kind == PromptKind.permission ||
+            prompt.kind == PromptKind.plan ||
+            prompt.kind == PromptKind.trust);
     if (approving && _settings.biometric) {
-      final ok = await _notifications
-          .authenticateBiometric('Confirm approval for agent command');
+      final ok = await _notifications.authenticateBiometric('Confirm approval for agent command');
+      if (!sameQuestion()) return false;
       if (!ok) {
         showToast('Approval cancelled');
         return false;
@@ -1017,7 +1155,7 @@ class AppController extends ChangeNotifier {
     final host = activeHost;
     if (host == null) return false;
     final token = await _storage.readToken(host.id);
-    if (token == null) return false;
+    if (token == null || !sameQuestion() || isAnswering(paneId, prompt.id)) return false;
 
     _pendingAnswers[paneId] = prompt.id;
     notifyListeners();
@@ -1032,6 +1170,7 @@ class AppController extends ChangeNotifier {
         checked: checked,
         cancel: cancel,
       );
+      if (!_current(epoch) || !isAnswering(paneId, prompt.id)) return true;
       // Still the same question long after: say so, and let it be answered again.
       _pendingAnswerTimers.remove(paneId)?.cancel();
       _pendingAnswerTimers[paneId] = Timer(answerTimeout, () {
@@ -1043,6 +1182,7 @@ class AppController extends ChangeNotifier {
       });
       return true;
     } on CompanionApiException catch (e) {
+      if (!_current(epoch) || !isAnswering(paneId, prompt.id)) return false;
       _pendingAnswers.remove(paneId);
       if (e.statusCode == 409) {
         showToast('That question changed — showing the current one');
@@ -1066,27 +1206,34 @@ class AppController extends ChangeNotifier {
   /// The pane's earlier output (its last [lines] rows): what the live output, the end of the
   /// screen only, leaves out. `null` when it cannot be read now.
   Future<PaneHistory?> loadPaneHistory(int paneId, {int lines = 3000}) async {
+    final epoch = _hostEpoch;
+    if (!_readyForAction(paneId)) return null;
     if (isDemoMode) {
       final pane = snapshot.panes.where((p) => p.id == paneId).firstOrNull;
       if (pane == null) return null;
-      final earlier = [
-        for (var i = 1; i <= 60; i++) '  earlier output line $i',
-      ].join('\n');
+      final earlier = [for (var i = 1; i <= 60; i++) '  earlier output line $i'].join('\n');
       final text = '$earlier\n${pane.output}';
-      return PaneHistory(text: text, lines: '\n'.allMatches(text).length + 1, more: false, source: 'terminal');
+      return PaneHistory(
+        text: text,
+        lines: '\n'.allMatches(text).length + 1,
+        more: false,
+        source: 'terminal',
+      );
     }
     final host = activeHost;
     if (host == null || _historyUnsupported.contains(host.id)) return null;
     final token = await _storage.readToken(host.id);
-    if (token == null) return null;
+    if (token == null || !_current(epoch)) return null;
     try {
-      return await _api.fetchPaneHistory(
+      final history = await _api.fetchPaneHistory(
         baseUrl: _effectiveBaseUrl(host),
         token: token,
         paneId: paneId,
         lines: lines,
       );
+      return _current(epoch) && _snapshot.panes.any((p) => p.id == paneId) ? history : null;
     } on CompanionApiException catch (e) {
+      if (!_current(epoch)) return null;
       if (e.statusCode == 404 && e.message != 'no such pane') {
         _historyUnsupported.add(host.id);
         showToast('Update TernaryCode on the computer to scroll back further');
@@ -1102,17 +1249,18 @@ class AppController extends ChangeNotifier {
   /// Dismisses a stale rate-limit banner on `paneId` and clears profile cooldown
   /// on desktop when no other pane is still blocked on that profile.
   Future<void> dismissRateLimit(int paneId) {
-    return sendQuickAction(paneId, 'dismiss_limit', skipBiometric: true);
+    return sendQuickAction(paneId, 'dismiss_limit');
   }
 
   /// Asks desktop (`v0.3.20+`) to refresh recent session history for `projectId`
   /// and its worktrees so the Run / Resume Agent popup shows up-to-date items.
   Future<void> refreshProjectSessions(int projectId) async {
-    if (isDemoMode) return;
+    if (isDemoMode || !_readyForAction()) return;
+    final epoch = _hostEpoch;
     final host = activeHost;
     if (host == null) return;
     final token = await _storage.readToken(host.id);
-    if (token == null) return;
+    if (token == null || !_current(epoch)) return;
     try {
       await _api.refreshProjectSessions(
         baseUrl: _effectiveBaseUrl(host),
@@ -1137,15 +1285,14 @@ class AppController extends ChangeNotifier {
     );
     var profiles = _snapshot.profiles;
     if (profId != null && profId.isNotEmpty) {
-      final stillLimited = panes.any(
-        (p) => p.id != paneId && p.rateLimit?.fromProfile == profId,
-      );
+      final stillLimited = panes.any((p) => p.id != paneId && p.rateLimit?.fromProfile == profId);
       if (!stillLimited) {
         profiles = profiles
-            .map((pr) => pr.id == profId &&
-                    (pr.state == 'rate_limited' || pr.state == 'cooldown')
-                ? pr.copyWith(state: 'idle', clearResetsAt: true)
-                : pr)
+            .map(
+              (pr) => pr.id == profId && (pr.state == 'rate_limited' || pr.state == 'cooldown')
+                  ? pr.copyWith(state: 'idle', clearResetsAt: true)
+                  : pr,
+            )
             .toList();
       }
     }
@@ -1153,35 +1300,37 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> sendTerminalInput(
+  Future<TerminalDelivery> sendTerminalInput(
     int paneId,
     String text, {
     bool enter = true,
     String? toastLabel,
     bool silent = false,
   }) {
+    final epoch = _hostEpoch;
+    if (!_readyForAction(paneId)) {
+      return Future.value(TerminalDelivery.notSent);
+    }
     if (!silent) {
       _triggerHaptic();
     }
     if (isDemoMode) {
-      _handleDemoInput(
-        paneId,
-        text,
-        enter: enter,
-        toastLabel: silent ? null : toastLabel,
-      );
-      return Future<void>.value();
+      _handleDemoInput(paneId, text, enter: enter, toastLabel: silent ? null : toastLabel);
+      return Future.value(TerminalDelivery.sent);
     }
 
     // Serialize writes in FIFO order so rapid sends never interleave text & Enter.
-    final next = _sendQueue.then((_) => _performSendTerminalInput(
-          paneId,
-          text,
-          enter: enter,
-          toastLabel: toastLabel,
-          silent: silent,
-        ));
-    _sendQueue = next.catchError((_) {});
+    final next = _sendQueue.then(
+      (_) => _performSendTerminalInput(
+        epoch,
+        paneId,
+        text,
+        enter: enter,
+        toastLabel: toastLabel,
+        silent: silent,
+      ),
+    );
+    _sendQueue = next.then<void>((_) {}, onError: (Object _) {});
     return next;
   }
 
@@ -1193,6 +1342,23 @@ class AppController extends ChangeNotifier {
     InteractivePrompt prompt,
     InteractivePromptOption option,
   ) async {
+    final epoch = _hostEpoch;
+    if (!_readyForAction(paneId)) return;
+    // Older desktops only provide terminal text, not typed permission roles.
+    // Confirm before sending a choice unless it is an explicit refusal.
+    if (_settings.biometric && !option.isDanger) {
+      final before = _snapshot.panes.firstWhere((p) => p.id == paneId).output;
+      final confirmed = await _notifications.authenticateBiometric('Confirm terminal choice');
+      if (!_current(epoch) || !_readyForAction(paneId)) return;
+      if (!confirmed) {
+        showToast('Confirmation cancelled');
+        return;
+      }
+      if (_snapshot.panes.firstWhere((p) => p.id == paneId).output != before) {
+        showToast('The terminal changed. Review the current options.');
+        return;
+      }
+    }
     switch (prompt.kind) {
       case PromptInputKind.tuiMenu:
         final delta = option.index - prompt.selectedIndex;
@@ -1200,51 +1366,30 @@ class AppController extends ChangeNotifier {
           final seq = delta > 0 ? '\x1B[B' : '\x1B[A';
           final steps = delta.abs();
           for (var s = 0; s < steps; s++) {
-            await sendTerminalInput(
-              paneId,
-              seq,
-              enter: false,
-              silent: true,
-            );
+            if (!_current(epoch)) return;
+            final result = await sendTerminalInput(paneId, seq, enter: false, silent: true);
+            if (result != TerminalDelivery.sent) return;
             if (menuKeyDelay > Duration.zero) {
               await Future<void>.delayed(menuKeyDelay);
             }
           }
         }
-        await sendTerminalInput(
-          paneId,
-          '',
-          enter: true,
-          toastLabel: 'Selected: ${option.label}',
-        );
+        if (!_current(epoch)) return;
+        await sendTerminalInput(paneId, '', enter: true, toastLabel: 'Selected: ${option.label}');
       case PromptInputKind.yesNo:
         final key = option.shortcutKey ?? (option.index == 0 ? 'y' : 'n');
-        await sendTerminalInput(
-          paneId,
-          key,
-          enter: true,
-          toastLabel: 'Sent ${option.label}',
-        );
+        await sendTerminalInput(paneId, key, enter: true, toastLabel: 'Sent ${option.label}');
       case PromptInputKind.confirmCancel:
         if (option.shortcutKey == 'esc') {
-          await sendTerminalInput(
-            paneId,
-            '\x1B',
-            enter: false,
-            toastLabel: 'Sent Esc',
-          );
+          await sendTerminalInput(paneId, '\x1B', enter: false, toastLabel: 'Sent Esc');
         } else {
-          await sendTerminalInput(
-            paneId,
-            '',
-            enter: true,
-            toastLabel: 'Confirmed',
-          );
+          await sendTerminalInput(paneId, '', enter: true, toastLabel: 'Confirmed');
         }
     }
   }
 
-  Future<void> _performSendTerminalInput(
+  Future<TerminalDelivery> _performSendTerminalInput(
+    int epoch,
     int paneId,
     String text, {
     required bool enter,
@@ -1252,11 +1397,19 @@ class AppController extends ChangeNotifier {
     bool silent = false,
   }) async {
     final host = activeHost;
-    if (host == null) return;
-    final token = await _storage.readToken(host.id);
-    if (token == null) return;
-
+    bool canSend() =>
+        _current(epoch) &&
+        _phase == ConnectionPhase.connected &&
+        _snapshot.panes.any((p) => p.id == paneId);
+    if (host == null || !canSend()) return TerminalDelivery.notSent;
+    var result = TerminalDelivery.notSent;
     try {
+      final token = await _storage.readToken(host.id);
+      if (!canSend()) return result;
+      if (token == null) {
+        showToast('Pair this computer again to send input.');
+        return result;
+      }
       final normalized = text.replaceAll('\r\n', '\n');
       final clean = enter && normalized.isNotEmpty
           ? normalized.replaceFirst(RegExp(r'[\r\n]+$'), '')
@@ -1266,8 +1419,7 @@ class AppController extends ChangeNotifier {
         // Wrap multi-line prompts in ANSI bracketed paste so inner newlines do
         // not submit early, then send standalone Enter after `enterDelay` so TUI
         // paste-burst detectors submit instead of inserting a trailing newline.
-        final payload =
-            clean.contains('\n') ? '\x1B[200~$clean\x1B[201~' : clean;
+        final payload = clean.contains('\n') ? '\x1B[200~$clean\x1B[201~' : clean;
         await _api.sendInput(
           baseUrl: _effectiveBaseUrl(host),
           token: token,
@@ -1275,10 +1427,11 @@ class AppController extends ChangeNotifier {
           text: payload,
           enter: false,
         );
+        result = TerminalDelivery.enterUnconfirmed;
         if (enterDelay > Duration.zero) {
           await Future<void>.delayed(enterDelay);
         }
-        if (_disposed || activeHost?.id != host.id) return;
+        if (!canSend()) return result;
         await _api.sendInput(
           baseUrl: _effectiveBaseUrl(host),
           token: token,
@@ -1295,15 +1448,40 @@ class AppController extends ChangeNotifier {
           enter: enter,
         );
       }
-      if (!silent) {
+      if (!silent && _current(epoch)) {
         showToast(toastLabel ?? 'Sent to pane');
       }
+      return TerminalDelivery.sent;
     } on CompanionApiException catch (e) {
-      _handleActionError(host.id, e);
+      if (_current(epoch)) _handleActionError(host.id, e);
+    } on PlatformException {
+      if (_current(epoch)) showToast('Could not access Android Keystore.');
     }
+    return result;
   }
 
-  Future<void> switchProfile(int paneId, String profileId) async {
+  Future<void> switchProfile(
+    int paneId,
+    String profileId, {
+    CompanionRateLimit? expectedLimit,
+  }) async {
+    final epoch = _hostEpoch;
+    bool available() {
+      if (!_current(epoch) || !_readyForAction(paneId)) return false;
+      final pane = _snapshot.panes.firstWhere((p) => p.id == paneId);
+      if (expectedLimit != null &&
+          (pane.rateLimit?.fromProfile != expectedLimit.fromProfile ||
+              pane.rateLimit?.resetsAtUnix != expectedLimit.resetsAtUnix ||
+              expectedLimit.resetsAtUnix <= DateTime.now().millisecondsSinceEpoch ~/ 1000)) {
+        showToast('The usage limit changed. Review the current session.');
+        return false;
+      }
+      if (_snapshot.healthyProfilesFor(pane).any((p) => p.id == profileId)) return true;
+      showToast('That account is no longer available.');
+      return false;
+    }
+
+    if (!available()) return;
     _triggerHaptic(strong: true);
     if (isDemoMode) {
       _handleDemoFailover(paneId, profileId);
@@ -1313,7 +1491,7 @@ class AppController extends ChangeNotifier {
     final host = activeHost;
     if (host == null) return;
     final token = await _storage.readToken(host.id);
-    if (token == null) return;
+    if (token == null || !available()) return;
 
     try {
       await _api.switchProfile(
@@ -1322,10 +1500,26 @@ class AppController extends ChangeNotifier {
         paneId: paneId,
         profileId: profileId,
       );
-      showToast('Switched to $profileId');
+      if (_current(epoch)) showToast('Requested switch to $profileId');
     } on CompanionApiException catch (e) {
       _handleActionError(host.id, e);
     }
+  }
+
+  bool _launchAvailable(int targetId, String agent, String? profileId) {
+    if (!_readyForAction()) return false;
+    if (!_snapshot.projects.any(
+      (p) => p.id == targetId || p.worktrees.any((w) => w.id == targetId),
+    )) {
+      showToast('That workspace is no longer available.');
+      return false;
+    }
+    if (profileId != null &&
+        !_snapshot.profiles.any((p) => p.id == profileId && p.ready && p.agentKey == agent)) {
+      showToast('That account is no longer available.');
+      return false;
+    }
+    return true;
   }
 
   Future<void> resumeSession({
@@ -1334,24 +1528,26 @@ class AppController extends ChangeNotifier {
     CompanionWorktree? worktree,
     String? profileId,
   }) async {
+    final epoch = _hostEpoch;
     _triggerHaptic();
-    final targetId =
-        (worktree != null && worktree.id > 0) ? worktree.id : project.id;
-    final targetName =
-        worktree != null ? '${project.name} › ${worktree.name}' : project.name;
+    final targetId = (worktree != null && worktree.id > 0) ? worktree.id : project.id;
+    final targetName = worktree != null ? '${project.name} › ${worktree.name}' : project.name;
     final targetBranch = worktree?.branch ?? project.branch;
     final chosenProfile = (profileId != null && profileId.isNotEmpty)
         ? profileId
-        : session.profile;
+        : _snapshot.profiles.any(
+            (p) => p.id == session.profile && p.ready && p.agentKey == session.agentKey,
+          )
+        ? session.profile
+        : null;
+    if (!_launchAvailable(targetId, session.agentKey, chosenProfile)) return;
 
     if (isDemoMode) {
-      if (session.livePane != null &&
-          _snapshot.panes.any((p) => p.id == session.livePane)) {
+      if (session.livePane != null && _snapshot.panes.any((p) => p.id == session.livePane)) {
         focusPane(session.livePane!);
         return;
       }
-      final nextId =
-          _snapshot.panes.fold<int>(0, (m, p) => p.id > m ? p.id : m) + 1;
+      final nextId = _snapshot.panes.fold<int>(0, (m, p) => p.id > m ? p.id : m) + 1;
       final label = _agentDisplayLabel(session.agent);
       final newPane = CompanionPane(
         id: nextId,
@@ -1363,9 +1559,8 @@ class AppController extends ChangeNotifier {
         branch: targetBranch,
         provider: label,
         profile: chosenProfile ?? _defaultProfileFor(session.agent),
-        supportsProfiles: session.agent == 'claude' ||
-            session.agent == 'codex' ||
-            session.agent == 'antigravity',
+        supportsProfiles:
+            session.agent == 'claude' || session.agent == 'codex' || session.agent == 'antigravity',
         status: 'running',
         statusLabel: 'Running',
         message: 'Resumed ${session.title}',
@@ -1383,7 +1578,11 @@ class AppController extends ChangeNotifier {
     final host = activeHost;
     if (host == null) return;
     final token = await _storage.readToken(host.id);
-    if (token == null) return;
+    if (token == null ||
+        !_current(epoch) ||
+        !_launchAvailable(targetId, session.agentKey, chosenProfile)) {
+      return;
+    }
 
     _pendingSpawnProjectId = targetId;
     _pendingSpawnIsShell = false;
@@ -1401,10 +1600,12 @@ class AppController extends ChangeNotifier {
         sessionId: session.id,
         profileId: chosenProfile,
       );
+      if (!_current(epoch)) return;
       _tabIndex = 0;
       showToast('Resuming “${session.title}”');
       notifyListeners();
     } on CompanionApiException catch (e) {
+      if (!_current(epoch)) return;
       _pendingSpawnProjectId = null;
       _paneIdsBeforeSpawn = const {};
       _handleActionError(host.id, e);
@@ -1418,20 +1619,18 @@ class AppController extends ChangeNotifier {
     String? profileId,
     CompanionWorktree? worktree,
   }) async {
+    final epoch = _hostEpoch;
     _triggerHaptic(strong: true);
     final label = _agentDisplayLabel(agent);
-    final targetId =
-        (worktree != null && worktree.id > 0) ? worktree.id : project.id;
-    final targetName =
-        worktree != null ? '${project.name} › ${worktree.name}' : project.name;
+    final targetId = (worktree != null && worktree.id > 0) ? worktree.id : project.id;
+    if (!_launchAvailable(targetId, agent, profileId)) return;
+    final targetName = worktree != null ? '${project.name} › ${worktree.name}' : project.name;
     final targetBranch = worktree?.branch ?? project.branch;
 
     if (isDemoMode) {
-      final nextId =
-          _snapshot.panes.fold<int>(0, (m, p) => p.id > m ? p.id : m) + 1;
+      final nextId = _snapshot.panes.fold<int>(0, (m, p) => p.id > m ? p.id : m) + 1;
       final isShell = agent == 'shell';
-      final chosenProfile =
-          isShell ? null : (profileId ?? _defaultProfileFor(agent));
+      final chosenProfile = isShell ? null : (profileId ?? _defaultProfileFor(agent));
       final newPane = CompanionPane(
         id: nextId,
         projectId: targetId,
@@ -1441,10 +1640,9 @@ class AppController extends ChangeNotifier {
         branch: targetBranch,
         provider: isShell ? null : label,
         profile: chosenProfile,
-        supportsProfiles: !isShell &&
-            (agent == 'claude' ||
-                agent == 'codex' ||
-                agent == 'antigravity'),
+        supportsProfiles:
+            !isShell &&
+            (agent == 'claude' || agent == 'codex' || agent == 'antigravity' || agent == 'devin'),
         status: 'running',
         statusLabel: 'Running',
         message: 'Started $label',
@@ -1464,7 +1662,7 @@ class AppController extends ChangeNotifier {
     final host = activeHost;
     if (host == null) return;
     final token = await _storage.readToken(host.id);
-    if (token == null) return;
+    if (token == null || !_current(epoch) || !_launchAvailable(targetId, agent, profileId)) return;
 
     _pendingSpawnProjectId = targetId;
     _pendingSpawnIsShell = agent == 'shell';
@@ -1481,10 +1679,12 @@ class AppController extends ChangeNotifier {
         agent: agent,
         profileId: profileId,
       );
+      if (!_current(epoch)) return;
       _tabIndex = 0;
       showToast('Starting $label in $targetName…');
       notifyListeners();
     } on CompanionApiException catch (e) {
+      if (!_current(epoch)) return;
       _pendingSpawnProjectId = null;
       _pendingSpawnIsShell = false;
       _paneIdsBeforeSpawn = const {};
@@ -1494,6 +1694,8 @@ class AppController extends ChangeNotifier {
 
   /// Closes an active agent or terminal pane on desktop (removing it from Active).
   Future<void> closePane(CompanionPane pane) async {
+    final epoch = _hostEpoch;
+    if (!_readyForAction(pane.id)) return;
     _triggerHaptic(strong: true);
     if (isDemoMode) {
       final remaining = _snapshot.panes.where((p) => p.id != pane.id).toList();
@@ -1509,14 +1711,11 @@ class AppController extends ChangeNotifier {
     final host = activeHost;
     if (host == null) return;
     final token = await _storage.readToken(host.id);
-    if (token == null) return;
+    if (token == null || !_current(epoch)) return;
 
     try {
-      await _api.closePane(
-        baseUrl: _effectiveBaseUrl(host),
-        token: token,
-        paneId: pane.id,
-      );
+      await _api.closePane(baseUrl: _effectiveBaseUrl(host), token: token, paneId: pane.id);
+      if (!_current(epoch)) return;
       _locallyOpenedShellIds.remove(pane.id);
       final remaining = _snapshot.panes.where((p) => p.id != pane.id).toList();
       _snapshot = _snapshot.copyWith(panes: remaining);
@@ -1532,7 +1731,7 @@ class AppController extends ChangeNotifier {
 
   String? _defaultProfileFor(String agentSlug) {
     for (final p in _snapshot.profiles) {
-      if (p.enabled && p.agentKey == agentSlug && p.state != 'rate_limited') {
+      if (p.ready && p.agentKey == agentSlug) {
         return p.id;
       }
     }
@@ -1545,6 +1744,8 @@ class AppController extends ChangeNotifier {
         return 'Claude Code';
       case 'codex':
         return 'Codex';
+      case 'devin':
+        return 'Devin CLI';
       case 'antigravity':
         return 'Antigravity';
       case 'opencode':
@@ -1568,9 +1769,15 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> updateSettings(AppSettings next) async {
+    final enableNotifications =
+        (next.notifInput && !_settings.notifInput) ||
+        (next.notifLimit && !_settings.notifLimit) ||
+        (next.notifFailed && !_settings.notifFailed);
     _settings = next;
     await _storage.saveSettings(next);
+    if (_disposed) return;
     notifyListeners();
+    if (enableNotifications && !isDemoMode) unawaited(_requestNotifications());
   }
 
   Future<ApkReleaseInfo> checkForApkUpdates({bool silent = false}) async {
@@ -1587,13 +1794,13 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> sendTestApprovalNotification() async {
-    await _notifications.showApprovalAlert(
-      paneId: 1,
-      project: 'storefront',
-      agent: 'Claude Code',
-      command: r'$ npm test -- auth',
-    );
-    showToast('Sent Android test notification');
+    if (!await _requestNotifications(preview: true)) return;
+    try {
+      await _notifications.showTestAlert();
+      showToast('Sent Android test notification');
+    } on PlatformException {
+      showToast('Could not post a test notification.');
+    }
   }
 
   // ---------------------------------------------------------------- Demo simulation helpers
@@ -1676,7 +1883,8 @@ class AppController extends ChangeNotifier {
           if (checked.contains(o.index)) o.label,
       ];
       said = 'Chose ${names.isEmpty ? 'nothing' : names.join(', ')}';
-    } else if (chosen?.role == OptionRole.text || (chosen?.role == OptionRole.deny && text != null)) {
+    } else if (chosen?.role == OptionRole.text ||
+        (chosen?.role == OptionRole.deny && text != null)) {
       said = chosen?.role == OptionRole.deny ? 'No · "$text"' : 'Answered "$text"';
     } else {
       said = chosen?.label ?? 'Answered';
@@ -1712,12 +1920,7 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _handleDemoInput(
-    int paneId,
-    String text, {
-    required bool enter,
-    String? toastLabel,
-  }) {
+  void _handleDemoInput(int paneId, String text, {required bool enter, String? toastLabel}) {
     final panes = List<CompanionPane>.of(_snapshot.panes);
     final idx = panes.indexWhere((p) => p.id == paneId);
     if (idx == -1) return;

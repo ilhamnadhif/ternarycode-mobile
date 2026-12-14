@@ -102,6 +102,7 @@ void main() {
             'name': 'codex1',
             'provider': 'ChatGPT / Codex',
             'state': 'idle',
+            'signed_in': true,
             'enabled': true,
             'tokens_in': 1000,
             'tokens_out': 500,
@@ -120,6 +121,7 @@ void main() {
             'name': 'claude2',
             'provider': 'Claude Code',
             'state': 'idle',
+            'signed_in': true,
             'enabled': true,
             'tokens_in': 50000,
             'tokens_out': 20000,
@@ -146,10 +148,34 @@ void main() {
       expect(snap.panes.length, 1);
       expect(snap.waitingCount, 1);
       expect(snap.healthyProfileCount, 2);
+      expect(snap.total5hTokens, 70000);
 
       // Same-provider replacement (claude2) must be prioritized over codex1!
       final healthy = snap.healthyProfilesFor(snap.panes.first);
       expect(healthy.map((p) => p.id).toList(), ['claude2', 'codex1']);
+    });
+
+    test('replacement accounts respect host policy, readiness and profile order', () {
+      final snap = CompanionSnapshot.fromJson({
+        'cross_provider': false,
+        'profiles': [
+          for (final id in ['other', 'saved', 'signed out', 'unknown', 'ready', 'disabled'])
+            {
+              'id': id,
+              'provider': id == 'other' ? 'Codex' : 'Devin CLI',
+              'enabled': id != 'disabled',
+              if (id != 'unknown') 'signed_in': id != 'signed out',
+              'state': id == 'saved' ? 'saved' : 'idle',
+            },
+        ],
+        'panes': [
+          {'id': 1, 'project_id': 1, 'provider': 'Devin CLI'}
+        ],
+      }).copyWith();
+      expect(snap.healthyProfileCount, 2);
+      expect(snap.healthyProfilesFor(snap.panes.single).single.id, 'ready');
+      expect(snap.profiles.map((p) => p.statusPillLabel),
+          ['Ready', 'Saved', 'Signed out', 'Unverified', 'Ready', 'Disabled']);
     });
 
     test('formats tokens and countdowns cleanly', () {
@@ -163,6 +189,13 @@ void main() {
   });
 
   group('AnsiTerminalParser', () {
+    test('keeps signed shell results neutral and preserves CLI characters', () {
+      const output = '-7333\n+1.25e-5\n⏺ Update(src/auth.ts)\n  ⎿ 3 tests passed';
+      final lines = AnsiTerminalParser.parse(output, SlateColors.dark);
+      expect(lines.take(2).map((l) => l.background), everyElement(isNull));
+      expect(lines.map((l) => l.spans.map((s) => s.text).join()).join('\n'), output);
+    });
+
     test('parses ANSI SGR colors and diff tint rows', () {
       const sample = '\x1B[32mPASS\x1B[0m auth_test\n'
           '  39 -   return redirect(old)\n'

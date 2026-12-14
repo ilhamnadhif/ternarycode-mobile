@@ -51,6 +51,23 @@ void main() {
       expect(asked, greaterThanOrEqualTo(30));
     });
 
+    test('a running Codex process can be ready, working or waiting for input', () {
+      CompanionPane codex(String screen, String status) => CompanionPane.fromJson({
+        ...fixture('codex-$screen'),
+        'status': status,
+        'status_label': status,
+      });
+      final ready = codex('idle', 'running');
+      final working = codex('working', 'active');
+      final waiting = codex('perm-exec', 'running');
+      final panes = [ready, working, waiting];
+      expect(panes.map((p) => p.effectiveStatusLabel), ['Ready', 'Running', 'Needs input']);
+      expect(CompanionSnapshot(panes: panes).runningCount, 1);
+      expect(CompanionSnapshot(panes: panes).waitingCount, 1);
+      expect(codex('idle', 'failed').effectiveStatus, 'failed');
+      expect(CompanionPane.fromJson({'status': 'running'}).effectiveStatus, 'running');
+    });
+
     test('kinds, roles and details from each agent', () {
       final bash = promptOf('claude-perm-bash');
       expect(bash.kind, PromptKind.permission);

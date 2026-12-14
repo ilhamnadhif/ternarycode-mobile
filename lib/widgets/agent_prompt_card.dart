@@ -109,21 +109,18 @@ class _AgentPromptCardState extends State<AgentPromptCard> {
       mainAxisSize: MainAxisSize.min,
       children: [
         _header(c, tone),
-        if (p.step != null && p.step!.total > 1) ...[
-          const SizedBox(height: 8),
-          _steps(c),
-        ],
+        if (p.step != null && p.step!.total > 1) ...[const SizedBox(height: 8), _steps(c)],
         if (_question() != null) ...[
           const SizedBox(height: 6),
           Text(
             _question()!,
-            style: SlateTypography.body(c, weight: FontWeight.w500)
-                .copyWith(fontSize: 13),
+            style: SlateTypography.body(c, weight: FontWeight.w500).copyWith(fontSize: 13),
           ),
         ],
-        for (final n in (p.kind == PromptKind.plan ? const <String>[] : p.notes)
-            .where((n) => n.trim().isNotEmpty)
-            .take(4))
+        for (final n
+            in (p.kind == PromptKind.plan ? const <String>[] : p.notes)
+                .where((n) => n.trim().isNotEmpty)
+                .take(4))
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
@@ -190,12 +187,12 @@ class _AgentPromptCardState extends State<AgentPromptCard> {
   }
 
   (Color, Color) _tone(SlateColors c) => switch (p.kind) {
-        PromptKind.permission || PromptKind.trust => (c.input, c.inputTint),
-        PromptKind.plan => (c.hViolet, c.hVioletTint),
-        PromptKind.question => (c.accent, c.accentTint),
-        PromptKind.update => (c.hGreen, c.hGreenTint),
-        PromptKind.select => (c.text2, c.raised),
-      };
+    PromptKind.permission || PromptKind.trust => (c.input, c.inputTint),
+    PromptKind.plan => (c.hViolet, c.hVioletTint),
+    PromptKind.question => (c.accent, c.accentTint),
+    PromptKind.update => (c.hGreen, c.hGreenTint),
+    PromptKind.select => (c.text2, c.raised),
+  };
 
   String? _question() {
     final q = p.question?.trim();
@@ -272,29 +269,38 @@ class _AgentPromptCardState extends State<AgentPromptCard> {
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: Icon(PhosphorIconsRegular.caretRight, size: 10, color: c.text4),
               ),
-            Builder(builder: (_) {
-              final done = i < s.answered.length ? s.answered[i] : i < s.index;
-              final current = i == s.index;
-              final fg = current ? c.accentText : (done ? c.done : c.text3);
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: current ? c.accent.withValues(alpha: 0.18) : c.hover,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (done && !current) ...[
-                      Icon(PhosphorIconsBold.check, size: 10, color: c.done),
-                      const SizedBox(width: 4),
+            Builder(
+              builder: (_) {
+                final done = i < s.answered.length ? s.answered[i] : i < s.index;
+                final current = i == s.index;
+                final fg = current ? c.accentText : (done ? c.done : c.text3);
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: current ? c.accent.withValues(alpha: 0.18) : c.hover,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (done && !current) ...[
+                        Icon(PhosphorIconsBold.check, size: 10, color: c.done),
+                        const SizedBox(width: 4),
+                      ],
+                      Text(
+                        labels[i],
+                        style: SlateTypography.data(
+                          c,
+                          size: 10.5,
+                          color: fg,
+                          weight: FontWeight.w600,
+                        ),
+                      ),
                     ],
-                    Text(labels[i],
-                        style: SlateTypography.data(c, size: 10.5, color: fg, weight: FontWeight.w600)),
-                  ],
-                ),
-              );
-            }),
+                  ),
+                );
+              },
+            ),
           ],
           if (s.index >= labels.length) ...[
             Padding(
@@ -307,8 +313,15 @@ class _AgentPromptCardState extends State<AgentPromptCard> {
                 color: c.accent.withValues(alpha: 0.18),
                 borderRadius: BorderRadius.circular(999),
               ),
-              child: Text('Review',
-                  style: SlateTypography.data(c, size: 10.5, color: c.accentText, weight: FontWeight.w600)),
+              child: Text(
+                'Review',
+                style: SlateTypography.data(
+                  c,
+                  size: 10.5,
+                  color: c.accentText,
+                  weight: FontWeight.w600,
+                ),
+              ),
             ),
           ],
         ],
@@ -319,7 +332,9 @@ class _AgentPromptCardState extends State<AgentPromptCard> {
   List<Widget> _answers(SlateColors c) {
     // An answer field open on the desktop (Antigravity CLI's write-in): finish it here.
     if (p.input != null) {
-      final opt = p.options.isNotEmpty ? p.options[p.selected.clamp(0, p.options.length - 1)] : null;
+      final opt = p.options.isNotEmpty
+          ? p.options[p.selected.clamp(0, p.options.length - 1)]
+          : null;
       if (_writing == null && opt != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _writing == null) _openWriting(opt.index);
@@ -328,7 +343,10 @@ class _AgentPromptCardState extends State<AgentPromptCard> {
     }
     if (p.multi) return _multi(c);
     return switch (p.kind) {
-      PromptKind.permission || PromptKind.trust || PromptKind.plan || PromptKind.update => _buttons(c),
+      PromptKind.permission ||
+      PromptKind.trust ||
+      PromptKind.plan ||
+      PromptKind.update => _buttons(c),
       PromptKind.question => _choices(c, tiles: true),
       PromptKind.select => _choices(c, tiles: true),
     };
@@ -341,63 +359,80 @@ class _AgentPromptCardState extends State<AgentPromptCard> {
     final others = p.options.where((o) => !o.isAllow).toList();
     for (var i = 0; i < allows.length; i++) {
       final o = allows[i];
-      out.add(Padding(
-        padding: EdgeInsets.only(top: i == 0 ? 0 : 6),
-        child: _OptionButton(
-          label: _buttonLabel(o),
-          sub: o.label != _buttonLabel(o) ? null : _description(o),
-          icon: o.role == OptionRole.allowAlways ? PhosphorIconsRegular.infinity : PhosphorIconsBold.check,
-          primary: i == 0,
-          keyHint: o.key,
-          onTap: () => _send(PromptAnswer(option: o.index)),
+      out.add(
+        Padding(
+          padding: EdgeInsets.only(top: i == 0 ? 0 : 6),
+          child: _OptionButton(
+            label: _buttonLabel(o),
+            sub: o.label != _buttonLabel(o) ? null : _description(o),
+            icon: o.role == OptionRole.allowAlways
+                ? PhosphorIconsRegular.infinity
+                : PhosphorIconsBold.check,
+            primary: i == 0,
+            keyHint: o.key,
+            onTap: () => _send(PromptAnswer(option: o.index)),
+          ),
         ),
-      ));
+      );
     }
     for (final o in others) {
       out.add(const SizedBox(height: 6));
       if (o.role == OptionRole.text) {
-        out.add(_writing == o.index
-            ? _textField(c, o, hint: p.kind == PromptKind.plan ? 'What should change in the plan?' : 'Your answer')
-            : _OptionButton(
-                label: o.label,
-                sub: _description(o),
-                icon: PhosphorIconsRegular.pencilSimple,
-                onTap: () => _openWriting(o.index),
-              ));
+        out.add(
+          _writing == o.index
+              ? _textField(
+                  c,
+                  o,
+                  hint: p.kind == PromptKind.plan
+                      ? 'What should change in the plan?'
+                      : 'Your answer',
+                )
+              : _OptionButton(
+                  label: o.label,
+                  sub: _description(o),
+                  icon: PhosphorIconsRegular.pencilSimple,
+                  onTap: () => _openWriting(o.index),
+                ),
+        );
       } else if (o.role == OptionRole.deny) {
-        out.add(_writing == o.index
-            ? _textField(c, o, hint: 'What should ${widget.agentLabel} do instead?', deny: true)
-            : Row(
-                children: [
-                  Expanded(
-                    child: _OptionButton(
-                      label: o.label,
-                      icon: PhosphorIconsRegular.x,
-                      danger: true,
-                      keyHint: o.key,
-                      onTap: () => _send(PromptAnswer(option: o.index)),
-                    ),
-                  ),
-                  if (p.kind == PromptKind.permission) ...[
-                    const SizedBox(width: 6),
-                    Tooltip(
-                      message: 'No, and say what to do instead',
-                      child: _SquareButton(
-                        icon: PhosphorIconsRegular.chatTeardropText,
-                        onTap: () => _openWriting(o.index),
+        out.add(
+          _writing == o.index
+              ? _textField(c, o, hint: 'What should ${widget.agentLabel} do instead?', deny: true)
+              : Row(
+                  children: [
+                    Expanded(
+                      child: _OptionButton(
+                        label: o.label,
+                        icon: PhosphorIconsRegular.x,
+                        danger: true,
+                        keyHint: o.key,
+                        onTap: () => _send(PromptAnswer(option: o.index)),
                       ),
                     ),
+                    if (p.kind == PromptKind.permission) ...[
+                      const SizedBox(width: 6),
+                      Tooltip(
+                        message: 'No, and say what to do instead',
+                        child: _SquareButton(
+                          label: 'Add a rejection note',
+                          icon: PhosphorIconsRegular.chatTeardropText,
+                          onTap: () => _openWriting(o.index),
+                        ),
+                      ),
+                    ],
                   ],
-                ],
-              ));
+                ),
+        );
       } else {
-        out.add(_OptionButton(
-          label: o.label,
-          sub: _description(o),
-          icon: PhosphorIconsRegular.arrowRight,
-          keyHint: o.key,
-          onTap: () => _send(PromptAnswer(option: o.index)),
-        ));
+        out.add(
+          _OptionButton(
+            label: o.label,
+            sub: _description(o),
+            icon: PhosphorIconsRegular.arrowRight,
+            keyHint: o.key,
+            onTap: () => _send(PromptAnswer(option: o.index)),
+          ),
+        );
       }
     }
     return out;
@@ -409,7 +444,10 @@ class _AgentPromptCardState extends State<AgentPromptCard> {
     final d = o.description?.trim();
     if (d == null || d.isEmpty) return null;
     final l = d.toLowerCase();
-    if (l.contains('shift+tab') || l.contains('ctrl+') || l.startsWith('(esc)') || l.contains('tab to ')) {
+    if (l.contains('shift+tab') ||
+        l.contains('ctrl+') ||
+        l.startsWith('(esc)') ||
+        l.contains('tab to ')) {
       return null;
     }
     return d;
@@ -417,7 +455,9 @@ class _AgentPromptCardState extends State<AgentPromptCard> {
 
   String _buttonLabel(PromptOption o) {
     final l = o.label;
-    if (p.kind == PromptKind.permission && o.role == OptionRole.allow && (l == 'Yes' || l.startsWith('Yes, proceed') || l.startsWith('Yes, run'))) {
+    if (p.kind == PromptKind.permission &&
+        o.role == OptionRole.allow &&
+        (l == 'Yes' || l.startsWith('Yes, proceed') || l.startsWith('Yes, run'))) {
       return 'Allow';
     }
     return l;
@@ -430,48 +470,60 @@ class _AgentPromptCardState extends State<AgentPromptCard> {
     final chat = p.options.where((o) => o.role == OptionRole.chat).toList();
     for (final o in main) {
       if (o.role == OptionRole.text) {
-        out.add(_writing == o.index
-            ? _textField(c, o, hint: 'Type your answer')
-            : _ChoiceTile(
-                label: 'Type your own answer',
-                description: o.label != 'Type something' && o.label != 'Write-in' ? o.label : null,
-                icon: PhosphorIconsRegular.pencilSimple,
-                onTap: () => _openWriting(o.index),
-              ));
+        out.add(
+          _writing == o.index
+              ? _textField(c, o, hint: 'Type your answer')
+              : _ChoiceTile(
+                  label: 'Type your own answer',
+                  description: o.label != 'Type something' && o.label != 'Write-in'
+                      ? o.label
+                      : null,
+                  icon: PhosphorIconsRegular.pencilSimple,
+                  onTap: () => _openWriting(o.index),
+                ),
+        );
       } else if (o.role == OptionRole.submit) {
-        out.add(_OptionButton(
-          label: o.label,
-          icon: PhosphorIconsBold.paperPlaneTilt,
-          primary: true,
-          onTap: () => _send(PromptAnswer(option: o.index)),
-        ));
+        out.add(
+          _OptionButton(
+            label: o.label,
+            icon: PhosphorIconsBold.paperPlaneTilt,
+            primary: true,
+            onTap: () => _send(PromptAnswer(option: o.index)),
+          ),
+        );
       } else if (o.role == OptionRole.cancel) {
-        out.add(_OptionButton(
-          label: o.label,
-          icon: PhosphorIconsRegular.x,
-          onTap: () => _send(PromptAnswer(option: o.index)),
-        ));
+        out.add(
+          _OptionButton(
+            label: o.label,
+            icon: PhosphorIconsRegular.x,
+            onTap: () => _send(PromptAnswer(option: o.index)),
+          ),
+        );
       } else {
-        out.add(_ChoiceTile(
-          label: o.label,
-          description: _description(o),
-          current: p.kind == PromptKind.select && o.index == p.selected,
-          onTap: () => _send(PromptAnswer(option: o.index)),
-        ));
+        out.add(
+          _ChoiceTile(
+            label: o.label,
+            description: _description(o),
+            current: p.kind == PromptKind.select && o.index == p.selected,
+            onTap: () => _send(PromptAnswer(option: o.index)),
+          ),
+        );
       }
       out.add(const SizedBox(height: 6));
     }
     if (out.isNotEmpty) out.removeLast();
     for (final o in chat) {
       out.add(const SizedBox(height: 8));
-      out.add(Align(
-        alignment: Alignment.centerLeft,
-        child: _GhostChip(
-          label: o.label,
-          icon: PhosphorIconsRegular.chatsCircle,
-          onTap: () => _send(PromptAnswer(option: o.index)),
+      out.add(
+        Align(
+          alignment: Alignment.centerLeft,
+          child: _GhostChip(
+            label: o.label,
+            icon: PhosphorIconsRegular.chatsCircle,
+            onTap: () => _send(PromptAnswer(option: o.index)),
+          ),
         ),
-      ));
+      );
     }
     return out;
   }
@@ -482,33 +534,39 @@ class _AgentPromptCardState extends State<AgentPromptCard> {
     final out = <Widget>[];
     for (final o in opts) {
       final on = ticks.contains(o.index);
-      out.add(_ChoiceTile(
-        label: o.label,
-        description: _description(o),
-        checkbox: on,
-        onTap: () => setState(() {
-          on ? ticks.remove(o.index) : ticks.add(o.index);
-        }),
-      ));
+      out.add(
+        _ChoiceTile(
+          label: o.label,
+          description: _description(o),
+          checkbox: on,
+          onTap: () => setState(() {
+            on ? ticks.remove(o.index) : ticks.add(o.index);
+          }),
+        ),
+      );
       out.add(const SizedBox(height: 6));
     }
-    out.add(_OptionButton(
-      label: ticks.isEmpty ? 'Send (none chosen)' : 'Send ${ticks.length} chosen',
-      icon: PhosphorIconsBold.paperPlaneTilt,
-      primary: true,
-      onTap: () => _send(PromptAnswer(checked: ticks.toList()..sort())),
-    ));
+    out.add(
+      _OptionButton(
+        label: ticks.isEmpty ? 'Send (none chosen)' : 'Send ${ticks.length} chosen',
+        icon: PhosphorIconsBold.paperPlaneTilt,
+        primary: true,
+        onTap: () => _send(PromptAnswer(checked: ticks.toList()..sort())),
+      ),
+    );
     final chat = p.firstWhereRole(OptionRole.chat);
     if (chat != null) {
       out.add(const SizedBox(height: 8));
-      out.add(Align(
-        alignment: Alignment.centerLeft,
-        child: _GhostChip(
-          label: chat.label,
-          icon: PhosphorIconsRegular.chatsCircle,
-          onTap: () => _send(PromptAnswer(option: chat.index)),
+      out.add(
+        Align(
+          alignment: Alignment.centerLeft,
+          child: _GhostChip(
+            label: chat.label,
+            icon: PhosphorIconsRegular.chatsCircle,
+            onTap: () => _send(PromptAnswer(option: chat.index)),
+          ),
         ),
-      ));
+      );
     }
     return out;
   }
@@ -525,7 +583,9 @@ class _AgentPromptCardState extends State<AgentPromptCard> {
       decoration: BoxDecoration(
         color: c.inset,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: deny ? c.failed.withValues(alpha: 0.4) : c.accent.withValues(alpha: 0.45)),
+        border: Border.all(
+          color: deny ? c.failed.withValues(alpha: 0.4) : c.accent.withValues(alpha: 0.45),
+        ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -549,6 +609,7 @@ class _AgentPromptCardState extends State<AgentPromptCard> {
             ),
           ),
           _SquareButton(
+            label: 'Cancel writing',
             icon: PhosphorIconsRegular.x,
             onTap: () => setState(() => _writing = null),
           ),
@@ -556,6 +617,7 @@ class _AgentPromptCardState extends State<AgentPromptCard> {
           ValueListenableBuilder<TextEditingValue>(
             valueListenable: _text,
             builder: (_, v, _) => _SquareButton(
+              label: 'Submit answer',
               icon: PhosphorIconsBold.paperPlaneTilt,
               filled: true,
               danger: deny,
@@ -598,13 +660,12 @@ class _DetailBlock extends StatelessWidget {
         : Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (var i = 0; i < shown.length; i++)
-                _codeLine(c, shown[i], first: i == 0),
+              for (var i = 0; i < shown.length; i++) _codeLine(c, shown[i], first: i == 0),
             ],
           );
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+      padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
       decoration: BoxDecoration(
         color: c.inset,
         borderRadius: BorderRadius.circular(9),
@@ -614,11 +675,14 @@ class _DetailBlock extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: shown.length == 1
+                ? CrossAxisAlignment.center
+                : CrossAxisAlignment.start,
             children: [
               Expanded(child: content),
               const SizedBox(width: 4),
               _SquareButton(
+                label: 'Copy details',
                 icon: PhosphorIconsRegular.copy,
                 small: true,
                 onTap: () {
@@ -642,8 +706,15 @@ class _DetailBlock extends StatelessWidget {
                 onPressed: () => _showFull(context),
                 icon: Icon(PhosphorIconsRegular.arrowsOutSimple, size: 13, color: c.accentText),
                 label: Text(
-                  kind == DetailKind.plan ? 'Read the whole plan (${lines.length} lines)' : 'Show all ${lines.length} lines',
-                  style: SlateTypography.data(c, size: 11, color: c.accentText, weight: FontWeight.w600),
+                  kind == DetailKind.plan
+                      ? 'Read the whole plan (${lines.length} lines)'
+                      : 'Show all ${lines.length} lines',
+                  style: SlateTypography.data(
+                    c,
+                    size: 11,
+                    color: c.accentText,
+                    weight: FontWeight.w600,
+                  ),
                 ),
               ),
             ),
@@ -673,7 +744,9 @@ class _DetailBlock extends StatelessWidget {
       context: context,
       isScrollControlled: true,
       backgroundColor: c.sheet,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
       builder: (ctx) => SafeArea(
         child: SizedBox(
           height: MediaQuery.sizeOf(ctx).height * 0.85,
@@ -701,7 +774,8 @@ class _DetailBlock extends StatelessWidget {
                       : Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            for (final (i, l) in text.split('\n').indexed) _codeLine(c, l, first: i == 0),
+                            for (final (i, l) in text.split('\n').indexed)
+                              _codeLine(c, l, first: i == 0),
                           ],
                         ),
                 ),
@@ -742,33 +816,46 @@ class _PlanText extends StatelessWidget {
       final h = RegExp(r'^(#{1,4})\s+(.*)$').firstMatch(l.trimLeft());
       if (h != null) {
         final level = h.group(1)!.length;
-        out.add(Padding(
-          padding: const EdgeInsets.only(top: 2, bottom: 2),
-          child: Text(
-            _inline(h.group(2)!),
-            style: SlateTypography.body(c, weight: FontWeight.w600)
-                .copyWith(fontSize: level <= 1 ? 14.5 : (level == 2 ? 13.5 : 13)),
+        out.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 2, bottom: 2),
+            child: Text(
+              _inline(h.group(2)!),
+              style: SlateTypography.body(
+                c,
+                weight: FontWeight.w600,
+              ).copyWith(fontSize: level <= 1 ? 14.5 : (level == 2 ? 13.5 : 13)),
+            ),
           ),
-        ));
+        );
         continue;
       }
       final b = RegExp(r'^(\s*)([-*•]|\d+\.)\s+(.*)$').firstMatch(l);
       if (b != null) {
         final depth = (b.group(1)!.length / 2).floor();
-        out.add(Padding(
-          padding: EdgeInsets.only(left: 4.0 + depth * 12, top: 1, bottom: 1),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 16,
-                child: Text(b.group(2)!.endsWith('.') ? b.group(2)! : '•',
-                    style: SlateTypography.body2(c).copyWith(color: c.text3)),
-              ),
-              Expanded(child: Text(_inline(b.group(3)!), style: SlateTypography.body2(c).copyWith(color: c.text))),
-            ],
+        out.add(
+          Padding(
+            padding: EdgeInsets.only(left: 4.0 + depth * 12, top: 1, bottom: 1),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 16,
+                  child: Text(
+                    b.group(2)!.endsWith('.') ? b.group(2)! : '•',
+                    style: SlateTypography.body2(c).copyWith(color: c.text3),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    _inline(b.group(3)!),
+                    style: SlateTypography.body2(c).copyWith(color: c.text),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ));
+        );
         continue;
       }
       out.add(Text(_inline(l.trim()), style: SlateTypography.body2(c).copyWith(color: c.text)));
@@ -810,63 +897,61 @@ class _OptionButton extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),
-        child: Ink(
-          padding: EdgeInsets.symmetric(horizontal: 12, vertical: sub == null ? 11 : 8),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: border),
-          ),
-          child: Row(
-            children: [
-              if (icon != null) ...[
-                Icon(icon, size: 15, color: fg),
-                const SizedBox(width: 9),
-              ],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      label,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 13,
-                        fontWeight: primary ? FontWeight.w600 : FontWeight.w500,
-                        color: fg,
-                      ),
-                    ),
-                    if (sub != null && sub!.isNotEmpty) ...[
-                      const SizedBox(height: 1),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Ink(
+            padding: EdgeInsets.symmetric(horizontal: 12, vertical: sub == null ? 11 : 8),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: border),
+            ),
+            child: Row(
+              children: [
+                if (icon != null) ...[Icon(icon, size: 15, color: fg), const SizedBox(width: 9)],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       Text(
-                        sub!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                        label,
                         style: TextStyle(
                           fontFamily: 'Inter',
-                          fontSize: 11,
-                          color: primary ? c.onAccent.withValues(alpha: 0.8) : c.text3,
+                          fontSize: 13,
+                          fontWeight: primary ? FontWeight.w600 : FontWeight.w500,
+                          color: fg,
                         ),
                       ),
+                      if (sub != null && sub!.isNotEmpty) ...[
+                        const SizedBox(height: 1),
+                        Text(
+                          sub!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 11,
+                            color: primary ? c.onAccent.withValues(alpha: 0.8) : c.text3,
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
-                ),
-              ),
-              if (keyHint != null && keyHint != 'esc') ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: fg.withValues(alpha: 0.35)),
-                    borderRadius: BorderRadius.circular(4),
                   ),
-                  child: Text(keyHint!, style: SlateTypography.data(c, size: 10, color: fg)),
                 ),
+                if (keyHint != null && keyHint != 'esc') ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: fg.withValues(alpha: 0.35)),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(keyHint!, style: SlateTypography.data(c, size: 10, color: fg)),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -904,44 +989,53 @@ class _ChoiceTile extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),
-        child: Ink(
-          padding: const EdgeInsets.fromLTRB(11, 9, 11, 9),
-          decoration: BoxDecoration(
-            color: on ? c.accent.withValues(alpha: 0.14) : c.raised,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: on || current ? c.accent.withValues(alpha: 0.55) : c.line),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 1),
-                child: checkbox != null
-                    ? Icon(
-                        on ? PhosphorIconsFill.checkSquare : PhosphorIconsRegular.square,
-                        size: 17,
-                        color: on ? c.accent : c.text3,
-                      )
-                    : Icon(
-                        icon ?? (current ? PhosphorIconsFill.caretCircleRight : PhosphorIconsRegular.circle),
-                        size: 16,
-                        color: current ? c.accent : c.text3,
-                      ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(label, style: SlateTypography.body(c, weight: FontWeight.w500)),
-                    if (description != null && description!.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(description!, style: SlateTypography.body2(c).copyWith(fontSize: 11.5)),
-                    ],
-                  ],
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Ink(
+            padding: const EdgeInsets.fromLTRB(11, 9, 11, 9),
+            decoration: BoxDecoration(
+              color: on ? c.accent.withValues(alpha: 0.14) : c.raised,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: on || current ? c.accent.withValues(alpha: 0.55) : c.line),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: checkbox != null
+                      ? Icon(
+                          on ? PhosphorIconsFill.checkSquare : PhosphorIconsRegular.square,
+                          size: 17,
+                          color: on ? c.accent : c.text3,
+                        )
+                      : Icon(
+                          icon ??
+                              (current
+                                  ? PhosphorIconsFill.caretCircleRight
+                                  : PhosphorIconsRegular.circle),
+                          size: 16,
+                          color: current ? c.accent : c.text3,
+                        ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(label, style: SlateTypography.body(c, weight: FontWeight.w500)),
+                      if (description != null && description!.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          description!,
+                          style: SlateTypography.body2(c).copyWith(fontSize: 11.5),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -965,22 +1059,28 @@ class _GhostChip extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(7),
-        child: Ink(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-          decoration: BoxDecoration(
-            color: c.raised,
-            borderRadius: BorderRadius.circular(7),
-            border: Border.all(color: c.lineSubtle),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null) ...[
-                Icon(icon, size: 12, color: c.text2),
-                const SizedBox(width: 5),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+          child: Ink(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+            decoration: BoxDecoration(
+              color: c.raised,
+              borderRadius: BorderRadius.circular(7),
+              border: Border.all(color: c.lineSubtle),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, size: 12, color: c.text2),
+                  const SizedBox(width: 5),
+                ],
+                Text(
+                  label,
+                  style: SlateTypography.data(c, size: 11, color: c.text2, weight: FontWeight.w600),
+                ),
               ],
-              Text(label, style: SlateTypography.data(c, size: 11, color: c.text2, weight: FontWeight.w600)),
-            ],
+            ),
           ),
         ),
       ),
@@ -991,6 +1091,7 @@ class _GhostChip extends StatelessWidget {
 
 class _SquareButton extends StatelessWidget {
   const _SquareButton({
+    required this.label,
     required this.icon,
     required this.onTap,
     this.filled = false,
@@ -998,6 +1099,7 @@ class _SquareButton extends StatelessWidget {
     this.small = false,
   });
 
+  final String label;
   final IconData icon;
   final VoidCallback? onTap;
   final bool filled;
@@ -1007,7 +1109,7 @@ class _SquareButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.slate;
-    final size = small ? 26.0 : 36.0;
+    const size = 48.0;
     final bg = filled ? (danger ? c.failed : c.accent) : c.raised;
     final fg = filled ? c.onAccent : c.text2;
     return Material(
@@ -1023,7 +1125,7 @@ class _SquareButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
             border: filled ? null : Border.all(color: c.lineSubtle),
           ),
-          child: Icon(icon, size: small ? 13 : 16, color: fg),
+          child: Icon(icon, semanticLabel: label, size: small ? 16 : 18, color: fg),
         ),
       ),
     );
@@ -1033,9 +1135,15 @@ class _SquareButton extends StatelessWidget {
 /// What the agent is doing, under the pane's bar: working (with its own words and time), its
 /// mode and model.
 class AgentActivityStrip extends StatelessWidget {
-  const AgentActivityStrip({super.key, required this.activity, this.onCycleMode});
+  const AgentActivityStrip({
+    super.key,
+    required this.activity,
+    required this.working,
+    this.onCycleMode,
+  });
 
   final AgentActivity activity;
+  final bool working;
 
   /// Shift+Tab: the agent's next mode (Claude Code, Antigravity CLI).
   final VoidCallback? onCycleMode;
@@ -1050,8 +1158,9 @@ class AgentActivityStrip extends StatelessWidget {
     if (activity.model != null) {
       chips.add(_chip(c, PhosphorIconsRegular.cpu, activity.model!));
     }
+    if (!working && chips.isEmpty) return const SizedBox.shrink();
     return Container(
-      height: 30,
+      constraints: const BoxConstraints(minHeight: 36),
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
         color: c.sheet,
@@ -1059,7 +1168,7 @@ class AgentActivityStrip extends StatelessWidget {
       ),
       child: Row(
         children: [
-          if (activity.working) ...[
+          if (working) ...[
             SizedBox(
               width: 10,
               height: 10,
@@ -1068,21 +1177,30 @@ class AgentActivityStrip extends StatelessWidget {
             const SizedBox(width: 7),
             Flexible(
               child: Text(
-                [activity.label ?? 'Working…', if (activity.detail != null) activity.detail!].join(' · '),
+                [
+                  activity.label ?? 'Working…',
+                  if (activity.detail != null) activity.detail!,
+                ].join(' · '),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: SlateTypography.data(c, size: 10.5, color: c.running, weight: FontWeight.w600),
+                style: SlateTypography.data(
+                  c,
+                  size: 10.5,
+                  color: c.running,
+                  weight: FontWeight.w600,
+                ),
               ),
             ),
-          ] else
-            Flexible(
-              child: Text(
-                'Ready',
-                style: SlateTypography.data(c, size: 10.5, color: c.text3),
-              ),
+          ],
+          Expanded(
+            flex: 3,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                for (final w in chips) ...[const SizedBox(width: 5), Flexible(child: w)],
+              ],
             ),
-          const Spacer(),
-          for (final w in chips) ...[const SizedBox(width: 5), w],
+          ),
         ],
       ),
     );
@@ -1103,10 +1221,12 @@ class AgentActivityStrip extends StatelessWidget {
           Icon(icon, size: 10, color: c.text3),
           const SizedBox(width: 4),
           Flexible(
-            child: Text(text,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: SlateTypography.data(c, size: 10, color: c.text2)),
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: SlateTypography.data(c, size: 10, color: c.text2),
+            ),
           ),
           if (onTap != null) ...[
             const SizedBox(width: 3),
@@ -1117,7 +1237,10 @@ class AgentActivityStrip extends StatelessWidget {
     );
     return onTap == null
         ? body
-        : Tooltip(message: 'Next mode (Shift+Tab)', child: GestureDetector(onTap: onTap, child: body));
+        : Tooltip(
+            message: 'Next mode (Shift+Tab)',
+            child: GestureDetector(onTap: onTap, child: body),
+          );
   }
 }
 
@@ -1200,7 +1323,15 @@ class SlashCommandBar extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(cmd, style: SlateTypography.data(c, size: 11.5, color: c.accentText, weight: FontWeight.w600)),
+                    Text(
+                      cmd,
+                      style: SlateTypography.data(
+                        c,
+                        size: 11.5,
+                        color: c.accentText,
+                        weight: FontWeight.w600,
+                      ),
+                    ),
                     Text(what, style: SlateTypography.data(c, size: 9.5, color: c.text3)),
                   ],
                 ),

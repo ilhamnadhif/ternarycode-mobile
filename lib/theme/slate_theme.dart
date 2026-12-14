@@ -15,11 +15,11 @@ class SlateTypography {
       );
 
   static TextStyle section(SlateColors c) => TextStyle(
-        fontFamily: sans,
+        fontFamily: mono,
         fontSize: 11,
         height: 14 / 11,
         fontWeight: FontWeight.w500,
-        letterSpacing: 0.44,
+        letterSpacing: 0.85,
         color: c.text3,
       );
 

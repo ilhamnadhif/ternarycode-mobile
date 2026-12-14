@@ -6,6 +6,7 @@ class CompanionSnapshot {
   const CompanionSnapshot({
     this.hostOs = 'computer',
     this.failoverMode = 'auto',
+    this.crossProvider = true,
     this.projects = const [],
     this.panes = const [],
     this.profiles = const [],
@@ -14,6 +15,7 @@ class CompanionSnapshot {
 
   final String hostOs;
   final String failoverMode;
+  final bool crossProvider;
   final List<CompanionProject> projects;
   final List<CompanionPane> panes;
   final List<CompanionProfile> profiles;
@@ -23,6 +25,7 @@ class CompanionSnapshot {
     return CompanionSnapshot(
       hostOs: (json['host_os'] as String?) ?? 'computer',
       failoverMode: (json['failover_mode'] as String?) ?? 'auto',
+      crossProvider: json['cross_provider'] as bool? ?? true,
       projects: ((json['projects'] as List?) ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(CompanionProject.fromJson)
@@ -53,6 +56,7 @@ class CompanionSnapshot {
     return CompanionSnapshot(
       hostOs: hostOs ?? this.hostOs,
       failoverMode: failoverMode ?? this.failoverMode,
+      crossProvider: crossProvider,
       projects: projects ?? this.projects,
       panes: panes ?? this.panes,
       profiles: profiles ?? this.profiles,
@@ -61,50 +65,34 @@ class CompanionSnapshot {
   }
 
   int get waitingCount => panes
-      .where((p) =>
-          p.status == 'needs_input' || p.rateLimit != null || p.prompt != null)
+      .where((p) => p.effectiveStatus == 'needs_input' || p.rateLimit != null)
       .length;
 
-  int get urgentInboxCount => panes
-      .where((p) =>
-          p.status == 'needs_input' ||
-          p.status == 'failed' ||
-          p.rateLimit != null ||
-          p.prompt != null)
-      .length;
+  int get urgentInboxCount => panes.where((p) => p.isUrgent).length;
 
   int get runningCount =>
-      panes.where((p) => p.status == 'running' || p.status == 'needs_input').length;
+      panes.where((p) => p.effectiveStatus == 'running').length;
 
-  int get healthyProfileCount => profiles
-      .where((p) =>
-          p.enabled &&
-          p.state != 'rate_limited' &&
-          p.state != 'cooldown' &&
-          p.state != 'error')
-      .length;
+  int get healthyProfileCount => profiles.where((p) => p.ready).length;
 
   int get total5hTokens => profiles.fold<int>(
         0,
-        (sum, p) => sum + (p.window5h?.tokens ?? (p.tokensIn + p.tokensOut)),
+        (sum, p) => sum + (p.window5h?.tokens ?? 0),
       );
 
   /// Healthy replacement profiles for a pane, prioritizing same provider first.
   List<CompanionProfile> healthyProfilesFor(CompanionPane pane) {
-    final list = profiles
-        .where((p) =>
-            p.enabled &&
-            p.state != 'rate_limited' &&
-            p.state != 'cooldown' &&
-            p.state != 'error' &&
-            p.id != pane.profile)
-        .toList();
-    list.sort((a, b) {
-      final aSame = pane.provider != null && a.provider == pane.provider ? 0 : 1;
-      final bSame = pane.provider != null && b.provider == pane.provider ? 0 : 1;
-      return aSame.compareTo(bSame);
-    });
-    return list;
+    final same = <CompanionProfile>[];
+    final others = <CompanionProfile>[];
+    for (final profile in profiles) {
+      if (!profile.ready || profile.id == pane.profile) continue;
+      if ((pane.provider?.isEmpty ?? true) || profile.provider == pane.provider) {
+        same.add(profile);
+      } else if (crossProvider) {
+        others.add(profile);
+      }
+    }
+    return [...same, ...others];
   }
 }
 
@@ -203,6 +191,8 @@ class CompanionSession {
     );
   }
 
+  String get agentKey => AgentTile.normalizeAgent(agent);
+
   bool get canResume =>
       livePane == null && id.isNotEmpty && !id.startsWith('pane-');
 }
@@ -278,7 +268,7 @@ class CompanionPane {
   final String age;
   final bool remoteOpened;
 
-  /// `claude`, `codex` or `antigravity` when the desktop wraps this agent (0.3.35+).
+  /// Provider slug when the desktop wraps this agent.
   final String? agent;
 
   /// What the agent asks now, read from its screen by the desktop.
@@ -365,19 +355,45 @@ class CompanionPane {
     return (t != null && t.isNotEmpty) ? t : label;
   }
 
-  String get effectiveStatus => rateLimit != null ? 'rate_limited' : status;
+  String get effectiveStatus {
+    if (rateLimit != null) return 'rate_limited';
+    if (prompt != null) return 'needs_input';
+    // The process and approval hook can outlive the actual work or prompt.
+    // Codex's model footer reappears when its normal composer is back.
+    final live = activity;
+    if (live != null) {
+      final staleHook = status == 'needs_input' &&
+          agent == 'codex' &&
+          (message?.trim().isEmpty ?? true) &&
+          (live.working || live.model != null);
+      if (status == 'running' || status == 'active' || staleHook) {
+        return live.working ? 'running' : 'active';
+      }
+    }
+    return status;
+  }
 
-  String get effectiveStatusLabel =>
-      rateLimit != null ? 'Rate limited' : statusLabel;
+  String get effectiveStatusLabel => switch (effectiveStatus) {
+    'rate_limited' => 'Rate limited',
+    'needs_input' => 'Needs input',
+    'running' => 'Running',
+    'active' when activity != null => 'Ready',
+    _ => statusLabel,
+  };
 
   String get agentKey =>
       AgentTile.normalizeAgent(agent ?? provider ?? label);
 
-  bool get isUrgent =>
-      status == 'needs_input' ||
-      status == 'failed' ||
-      rateLimit != null ||
-      prompt != null;
+  bool get isUrgent => effectiveStatus == 'needs_input' || status == 'failed' || rateLimit != null;
+
+  // Wrapped agents require an explicit prompt ID, never a generic Yes keystroke.
+  bool get canAnswerLegacyApproval =>
+      agent == null &&
+      activity == null &&
+      prompt == null &&
+      rateLimit == null &&
+      status == 'needs_input' &&
+      (message?.trim().isNotEmpty ?? false);
 
   /// True when this pane is just an untouched/idle default shell (no AI agent,
   /// no active/running/failed process, not explicitly opened from mobile).
@@ -524,7 +540,11 @@ class CompanionProfile {
 
   String get agentKey => AgentTile.normalizeAgent(provider);
 
+  bool get ready => enabled && signedIn == true &&
+      (state == 'idle' || state == 'running');
+
   String get statusPillKey {
+    if (!enabled) return 'idle';
     switch (state) {
       case 'rate_limited':
         return 'rate_limited';
@@ -533,24 +553,27 @@ class CompanionProfile {
       case 'error':
         return 'failed';
       case 'running':
-        return 'running';
+        return ready ? 'running' : 'idle';
       default:
-        return enabled ? 'done' : 'idle';
+        return ready ? 'done' : 'idle';
     }
   }
 
   String get statusPillLabel {
+    if (!enabled) return 'Disabled';
     switch (state) {
+      case 'saved':
+        return 'Saved';
       case 'rate_limited':
         return 'Limited';
       case 'cooldown':
         return 'Cooldown';
       case 'error':
         return 'Error';
-      case 'running':
-        return 'In use';
       default:
-        return enabled ? 'Ready' : 'Disabled';
+        if (signedIn == false) return 'Signed out';
+        if (!ready) return 'Unverified';
+        return state == 'running' ? 'In use' : 'Ready';
     }
   }
 }

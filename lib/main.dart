@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'app.dart';
@@ -16,7 +18,6 @@ Future<void> main() async {
     autoCheckUpdates: true,
     loadPlatformInfo: true,
   );
-  await controller.init();
-
   runApp(TernaryCodeApp(controller: controller));
+  unawaited(controller.init());
 }

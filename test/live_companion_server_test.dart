@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,6 +12,25 @@ import 'package:ternarycode_mobile/services/interactive_prompt_parser.dart';
 import 'package:ternarycode_mobile/services/storage_service.dart';
 import 'package:ternarycode_mobile/state/app_controller.dart';
 
+class _PhoneAlerts extends NoopNotificationService {
+  _PhoneAlerts({this.launch});
+  final NotificationTarget? launch;
+  late NotificationActionHandler tap;
+  int checks = 0;
+
+  @override
+  Future<void> init(NotificationActionHandler onAction) async {
+    tap = onAction;
+    if (launch != null) await tap(launch!, action: NotificationAction.approve);
+  }
+
+  @override
+  Future<bool> authenticateBiometric(String reason) async {
+    checks++;
+    return false;
+  }
+}
+
 /// End-to-end integration test against a real local HTTP/1.1 + SSE server
 /// mirroring desktop `src/companion.rs`.
 void main() {
@@ -22,8 +42,13 @@ void main() {
   bool serveHtml200 = false;
   final receivedActions = <Map<String, dynamic>>[];
   final sseSinks = <HttpResponse>[];
+  int stateRequests = 0;
+  Completer<void>? delayState;
+  Completer<void>? delayInput;
+  bool rejectEnter = false;
 
-  Map<String, dynamic> currentSnapshot = {
+  late Map<String, dynamic> currentSnapshot;
+  final initialSnapshot = <String, dynamic>{
     'host_os': 'Mac',
     'failover_mode': 'auto',
     'projects': [
@@ -87,6 +112,7 @@ void main() {
         'name': 'claude1',
         'provider': 'Claude Code',
         'state': 'running',
+        'signed_in': true,
         'enabled': true,
         'tokens_in': 1000,
         'tokens_out': 500,
@@ -96,6 +122,7 @@ void main() {
         'name': 'claude2',
         'provider': 'Claude Code',
         'state': 'idle',
+        'signed_in': true,
         'enabled': true,
         'tokens_in': 200,
         'tokens_out': 100,
@@ -116,6 +143,10 @@ void main() {
   }
 
   setUp(() async {
+    currentSnapshot = Map.of(initialSnapshot);
+    stateRequests = 0;
+    delayState = delayInput = null;
+    rejectEnter = false;
     issuedToken = null;
     tokenRevoked = false;
     serveHtml200 = false;
@@ -173,6 +204,8 @@ void main() {
       }
 
       if (req.method == 'GET' && path == '/api/state') {
+        stateRequests++;
+        await delayState?.future;
         req.response
           ..statusCode = 200
           ..headers.contentType = ContentType.json
@@ -206,6 +239,17 @@ void main() {
       }
 
       if (req.method == 'POST') {
+        if (path.endsWith('/input')) {
+          await delayInput?.future;
+          if (rejectEnter && jsonDecode(bodyStr)['enter'] == true) {
+            req.response
+              ..statusCode = 400
+              ..headers.contentType = ContentType.json
+              ..write(jsonEncode({'error': 'Enter refused'}));
+            await req.response.close();
+            return;
+          }
+        }
         receivedActions.add({
           'path': path,
           'body': jsonDecode(bodyStr),
@@ -260,6 +304,7 @@ void main() {
       deviceName: 'Pixel 9 Pro',
     );
     expect(okErr, isNull);
+    expect(stateRequests, 1, reason: 'reuse the pairing snapshot');
     expect(ctrl.isPaired, isTrue);
     expect(ctrl.phase, ConnectionPhase.connected);
     expect(ctrl.snapshot.panes.first.projectName, 'storefront');
@@ -710,7 +755,7 @@ Enter to confirm · Esc to cancel
   });
 
   test('agent questions from the desktop: one notification each, answer payloads, stale answers', () async {
-    final notifications = NoopNotificationService();
+    final notifications = _PhoneAlerts();
     final ctrl = AppController(
       api: CompanionApi(),
       storage: InMemoryStorageService(),
@@ -769,22 +814,180 @@ Enter to confirm · Esc to cancel
     expect(receivedActions.last['path'], '/api/pane/1/answer');
     expect(receivedActions.last['body'], {'prompt_id': 'q3', 'option': 1});
     expect(ctrl.isAnswering(1, 'q3'), isTrue);
-    await ctrl.answerPrompt(1, q3, option: 0, text: 'use pnpm');
-    expect(receivedActions.last['body'], {'prompt_id': 'q3', 'option': 0, 'text': 'use pnpm'});
-    await ctrl.answerPrompt(1, q3, checked: [0, 1]);
-    expect(receivedActions.last['body'], {'prompt_id': 'q3', 'checked': [0, 1]});
-    await ctrl.answerPrompt(1, q3, cancel: true);
-    expect(receivedActions.last['body'], {'prompt_id': 'q3', 'cancel': true});
+    expect(await ctrl.answerPrompt(1, q3, option: 0), isFalse);
+    expect(receivedActions, hasLength(1), reason: 'ignore repeat tap until the desktop advances');
+    Future<AgentPrompt> advance(String id) async {
+      pushSse(withPrompt(question(id, 0)));
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(ctrl.snapshot.panes.first.prompt?.id, id);
+      return ctrl.snapshot.panes.first.prompt!;
+    }
+    await ctrl.answerPrompt(1, await advance('q4'), option: 0, text: 'use pnpm');
+    expect(receivedActions.last['body'], {'prompt_id': 'q4', 'option': 0, 'text': 'use pnpm'});
+    await ctrl.answerPrompt(1, await advance('q5'), checked: [0, 1]);
+    expect(receivedActions.last['body'], {'prompt_id': 'q5', 'checked': [0, 1]});
+    await ctrl.answerPrompt(1, await advance('q6'), cancel: true);
+    expect(receivedActions.last['body'], {'prompt_id': 'q6', 'cancel': true});
     // The desktop shows something else: the answer is through.
     pushSse(withPrompt(null));
     await Future<void>.delayed(const Duration(milliseconds: 150));
-    expect(ctrl.isAnswering(1, 'q3'), isFalse);
+    expect(ctrl.isAnswering(1, 'q6'), isFalse);
 
     // A question the phone held from before is refused by the desktop.
     final stale = AgentPrompt.fromJson(question('gone', 0));
     expect(await ctrl.answerPrompt(1, stale, option: 0), isFalse);
     expect(ctrl.toastMessage, contains('changed'));
     expect(ctrl.isAnswering(1, 'gone'), isFalse);
+    final permission = question('review', 0, kind: 'permission');
+    permission['detail'] = 'npm test';
+    permission['detail_kind'] = 'command';
+    permission['options'] = [
+      {'index': 0, 'role': 'allow_always', 'label': 'Always'},
+      {'index': 3, 'role': 'allow', 'label': 'Yes'},
+      {'index': 5, 'role': 'deny', 'label': 'No'},
+    ];
+    pushSse(withPrompt(permission));
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    await ctrl.updateSettings(ctrl.settings.copyWith(biometric: true));
+    receivedActions.clear();
+    final host = ctrl.activeHost!.id;
+    ctrl.setTab(2);
+    Future<void> tap(String hostId, String id, [NotificationAction action = NotificationAction.open]) {
+      return notifications.tap(readNotificationTarget(jsonEncode({
+        'hostId': hostId, 'paneId': 1, 'promptId': id, 'action': 'approve',
+      }))!, action: action);
+    }
+    await tap('not-current', 'review', NotificationAction.approve);
+    expect(ctrl.tabIndex, 2);
+    await tap(host, 'stale', NotificationAction.approve);
+    expect(ctrl.toastMessage, contains('changed'));
+    await tap(host, 'review');
+    expect(ctrl.tabIndex, 0);
+    expect(ctrl.selectedPane!.prompt!.id, 'review');
+    expect(notifications.checks, 0);
+    expect(receivedActions, isEmpty, reason: 'only an explicit OS button can submit an action');
+    await tap(host, 'review', NotificationAction.approve);
+    expect(notifications.checks, 1);
+    expect(receivedActions, isEmpty, reason: 'cancelled or stale approvals are not submitted');
+    await tap(host, 'review', NotificationAction.reject);
+    expect(receivedActions.single['body'], {'prompt_id': 'review', 'option': 5});
+    await ctrl.updateSettings(ctrl.settings.copyWith(biometric: false));
+    pushSse(withPrompt({...permission, 'id': 'once'}));
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    await tap(host, 'once', NotificationAction.approve);
+    expect(receivedActions.last['body'], {'prompt_id': 'once', 'option': 3});
+    receivedActions.clear();
+    pushSse(withPrompt({...permission, 'id': 'long', 'detail': 'first\nsecond'}));
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    await tap(host, 'long', NotificationAction.approve);
+    expect(receivedActions, isEmpty, reason: 'multi-line commands need review in the app');
+    final alertsBeforeIdle = asked();
+    pushSse({
+      ...initialSnapshot,
+      'panes': [
+        {
+          ...basePane,
+          'agent': 'codex',
+          'status': 'needs_input',
+          'message': null,
+          'activity': {'working': false, 'model': 'GPT-6-Luna low'},
+        },
+      ],
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(ctrl.selectedPane!.effectiveStatusLabel, 'Ready');
+    expect(ctrl.snapshot.waitingCount, 0);
+    expect(ctrl.snapshot.urgentInboxCount, 0);
+    expect(asked(), alertsBeforeIdle, reason: 'no second approval after the composer returned');
+    await ctrl.sendQuickAction(1, 'approve');
+    await ctrl.sendQuickAction(1, 'reject');
+    expect(receivedActions, isEmpty, reason: 'no raw Yes or Esc after the prompt disappeared');
+    final reset = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 600;
+    pushSse({
+      ...initialSnapshot,
+      'panes': [
+        {...basePane, 'rate_limit': {'from_profile': 'claude1', 'resets_at_unix': reset}},
+      ],
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    Future<void> resume(int until, String profile) {
+      return notifications.tap((
+        hostId: host, paneId: 1, promptId: null,
+        limitFrom: 'claude1', limitReset: until, nextProfileId: profile,
+      ), action: NotificationAction.failover);
+    }
+    await resume(reset - 60, 'claude2');
+    await resume(reset, 'gone');
+    expect(receivedActions, isEmpty);
+    await resume(reset, 'claude2');
+    expect(receivedActions.single['body'], {'profile_id': 'claude2'});
     ctrl.dispose();
+  });
+
+  test('a cold notification waits for the host snapshot and never submits an action', () async {
+    final storage = InMemoryStorageService();
+    issuedToken = 'test-device';
+    await storage.saveHosts([PairedHost(id: 'h', name: 'Test', baseUrl: baseUrl, deviceId: 'd')]);
+    await storage.writeToken('h', issuedToken!);
+    currentSnapshot = {
+      ...currentSnapshot,
+      'panes': [
+        ...(currentSnapshot['panes'] as List),
+        {'id': 78, 'project_id': 1, 'label': 'Devin CLI', 'status': 'needs_input'},
+      ],
+    };
+    final alerts = _PhoneAlerts(launch: readNotificationTarget(
+        '{"hostId":"h","paneId":78,"action":"approve"}'));
+    final ctrl = AppController(api: CompanionApi(), storage: storage, notifications: alerts);
+    addTearDown(ctrl.dispose);
+    await ctrl.init();
+    expect(ctrl.selectedPane?.id, 78);
+    expect(ctrl.notificationNavigation, 1);
+    await ctrl.sendTestApprovalNotification();
+    expect(alerts.sentAlerts, ['test']);
+    expect(receivedActions, isEmpty);
+    for (final payload in ['invalid', '{"paneId":1}', '{"hostId":"h","paneId":1,"promptId":42}']) {
+      expect(readNotificationTarget(payload), isNull);
+    }
+  });
+
+  test('switching during a connection or queued input cannot retarget a write', () async {
+    final storage = InMemoryStorageService();
+    issuedToken = 'test-device';
+    await storage.saveHosts([
+      for (final id in ['a', 'b'])
+        PairedHost(id: id, name: id, baseUrl: baseUrl, deviceId: id),
+    ]);
+    for (final id in ['a', 'b']) {
+      await storage.writeToken(id, issuedToken!);
+    }
+    final ctrl = AppController(api: CompanionApi(), storage: storage, notifications: NoopNotificationService());
+    addTearDown(ctrl.dispose);
+    final slow = delayState = Completer<void>();
+    final opening = ctrl.init();
+    while (stateRequests == 0) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    delayState = null;
+    await ctrl.switchHost('b').timeout(const Duration(seconds: 3));
+    expect(ctrl.phase, ConnectionPhase.connected);
+    slow.complete();
+    await opening;
+    expect(ctrl.activeHost?.id, 'b');
+    final pane = ctrl.selectedPane!.id;
+    final held = delayInput = Completer<void>();
+    final first = ctrl.sendTerminalInput(pane, 'first');
+    final queued = ctrl.sendTerminalInput(pane, 'next');
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    final switching = ctrl.switchHost('a');
+    expect(ctrl.snapshot.panes, isEmpty);
+    await switching;
+    held.complete();
+    expect(await first, TerminalDelivery.enterUnconfirmed);
+    expect(await queued, TerminalDelivery.notSent);
+    expect(receivedActions.single['body'], {'text': 'first', 'enter': false});
+    rejectEnter = true;
+    expect(await ctrl.sendTerminalInput(pane, 'one copy'), TerminalDelivery.enterUnconfirmed);
+    expect(receivedActions, hasLength(2));
   });
 }

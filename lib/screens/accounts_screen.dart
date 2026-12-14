@@ -36,7 +36,8 @@ class AccountsScreen extends StatelessWidget {
             title: 'Accounts',
             hostName: host?.name ?? 'No host',
             hostOnline: controller.phase == ConnectionPhase.connected,
-            hostReconnecting: controller.phase == ConnectionPhase.connecting ||
+            hostReconnecting:
+                controller.phase == ConnectionPhase.connecting ||
                 controller.phase == ConnectionPhase.reconnecting,
             hasUpdateBadge: controller.availableUpdate?.hasUpdate ?? false,
             onTapHost: onOpenHosts,
@@ -52,23 +53,19 @@ class AccountsScreen extends StatelessWidget {
                   child: IntrinsicHeight(
                     child: Row(
                       children: [
-                        _StatCell(
-                          label: 'Running',
-                          value: '${snap.runningCount}',
-                        ),
-                        VerticalDivider(
-                            width: 1, thickness: 1, color: c.lineSubtle),
+                        _StatCell(label: 'Running', value: '${snap.runningCount}'),
+                        VerticalDivider(width: 1, thickness: 1, color: c.lineSubtle),
                         _StatCell(
                           label: 'Healthy',
-                          value:
-                              '${snap.healthyProfileCount}/${snap.profiles.length}',
+                          value: '${snap.healthyProfileCount}/${snap.profiles.length}',
                           valueColor: c.done,
                         ),
-                        VerticalDivider(
-                            width: 1, thickness: 1, color: c.lineSubtle),
+                        VerticalDivider(width: 1, thickness: 1, color: c.lineSubtle),
                         _StatCell(
                           label: '5h tokens',
-                          value: formatTokens(snap.total5hTokens),
+                          value: snap.profiles.any((p) => p.window5h != null)
+                              ? formatTokens(snap.total5hTokens)
+                              : '—',
                         ),
                       ],
                     ),
@@ -83,9 +80,9 @@ class AccountsScreen extends StatelessWidget {
                       'Failover mode',
                       style: SlateTypography.body(c, weight: FontWeight.w500),
                     ),
-                    subtitle: 'When an account hits its usage limit',
+                    subtitle: snap.crossProvider ? 'Across providers' : 'Same provider only',
                     trailing: SlateTag(label: isAuto ? 'Automatic' : 'Ask me'),
-                    onTap: controller.toggleDemoFailoverMode,
+                    onTap: controller.isDemoMode ? controller.toggleDemoFailoverMode : null,
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -116,11 +113,7 @@ class AccountsScreen extends StatelessWidget {
 }
 
 class _StatCell extends StatelessWidget {
-  const _StatCell({
-    required this.label,
-    required this.value,
-    this.valueColor,
-  });
+  const _StatCell({required this.label, required this.value, this.valueColor});
 
   final String label;
   final String value;
@@ -137,20 +130,19 @@ class _StatCell extends StatelessWidget {
           children: [
             Text(
               label,
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontSize: 11,
-                color: c.text3,
-              ),
+              style: TextStyle(fontFamily: 'Inter', fontSize: 11, color: c.text3),
             ),
             const SizedBox(height: 2),
-            Text(
-              value,
-              style: SlateTypography.data(
-                c,
-                size: 15,
-                weight: FontWeight.w600,
-                color: valueColor ?? c.text,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                value,
+                style: SlateTypography.data(
+                  c,
+                  size: 20,
+                  weight: FontWeight.w600,
+                  color: valueColor ?? c.text,
+                ),
               ),
             ),
           ],
@@ -161,10 +153,7 @@ class _StatCell extends StatelessWidget {
 }
 
 class _AccountQuotaCard extends StatelessWidget {
-  const _AccountQuotaCard({
-    required this.rank,
-    required this.profile,
-  });
+  const _AccountQuotaCard({required this.rank, required this.profile});
 
   final int rank;
   final CompanionProfile profile;
@@ -183,7 +172,7 @@ class _AccountQuotaCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              AgentTile(agent: profile.agentKey),
+              AgentTile(agent: profile.agentKey, size: 30),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -206,20 +195,16 @@ class _AccountQuotaCard extends StatelessWidget {
                             ),
                           ),
                         ),
-                        if (profile.planType != null &&
-                            profile.planType!.isNotEmpty) ...[
-                          const SizedBox(width: 6),
-                          SlateTag(label: profile.planType!.toUpperCase()),
-                        ],
                       ],
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      profile.accountHint != null &&
-                              profile.accountHint!.isNotEmpty
-                          ? '${profile.provider} · ${profile.accountHint}'
-                          : profile.provider,
-                      maxLines: 1,
+                      [
+                        profile.provider,
+                        ?profile.planType?.toUpperCase(),
+                        ?profile.accountHint,
+                      ].where((s) => s.isNotEmpty).join(' · '),
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: SlateTypography.body2(c),
                     ),
@@ -227,9 +212,12 @@ class _AccountQuotaCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              StatusPill(
-                status: profile.statusPillKey,
-                label: profile.statusPillLabel,
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.3),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: StatusPill(status: profile.statusPillKey, label: profile.statusPillLabel),
+                ),
               ),
             ],
           ),
