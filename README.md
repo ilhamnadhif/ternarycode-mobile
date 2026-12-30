@@ -1,6 +1,25 @@
 # TernaryCode Mobile (Android · Flutter)
 
-Native Android remote companion app for **TernaryCode** desktop — built with Flutter + Impeller using the exact **Slate** design language (`design/index.html`).
+TernaryCode Mobile is the Flutter companion for Android. The dark and light themes follow the default desktop colors.
+
+## Native workspace
+
+A paired desktop supplies the available actions for each chat. Tap the project name to switch sessions. Open the branch icon in a supported project to browse changes, commits, requests, issues and CI/CD jobs. Git queries run on the paired desktop. They use its existing GitHub or GitLab CLI login. Use [TernaryCode Desktop v0.3.107](https://github.com/ilhamnadhif/ternarycode/releases/tag/v0.3.107) or later for repository views.
+
+| Chat | Reasoning effort | Pipelines |
+| --- | --- | --- |
+| ![Dark chat](design/native/chat-dark.png) | ![Effort selection](design/native/effort.png) | ![Pipeline list](design/native/pipelines.png) |
+
+[Light chat](design/native/chat-light.png) and the examples above use fixture data. Regenerate the images with `TC_NATIVE_SHOTS=design/native flutter test test/native_workspace_test.dart`.
+
+[Multilingual chat on Android](design/native/multilingual.png) shows the same renderer on an Android emulator. Paragraphs follow the first letter's reading direction. Code blocks stay left-to-right and support horizontal scrolling and copying. The app uses bundled Inter and JetBrains Mono with system font fallback for emoji, symbols and other scripts. Rare glyphs depend on device fonts.
+
+- Live renders the native conversation, Markdown, grouped tool activity, diffs, plans and read-only delegated tasks. Terminal sessions keep the terminal controls.
+- The Live badge counts sessions awaiting attention. Tap the project name and choose a session under [Needs you](design/native/needs-you.png) to respond.
+- The composer syncs text with desktop. Choose between two drafts when edits conflict. Use `@` for project paths and `/` or `$` for provider commands.
+- Attach up to eight files totaling 12 MB. Local selections stay on the phone until send. Desktop attachments must be handled there. Queue editing is available for entries the desktop marks editable.
+- Model, effort, account and permissions follow the active provider. A bypass change requires confirmation. Open the session menu to branch or export loaded messages.
+- Git views are read-only. The app refreshes active runs while the list is visible. Git writes, the general file editor, automation management and browser tools remain on desktop.
 
 ## Features
 
@@ -12,7 +31,8 @@ Native Android remote companion app for **TernaryCode** desktop — built with F
 - **1-Tap Rate Limit Failover**: Same-provider prioritized `Resume <profile>` buttons when an agent hits its 5h/weekly limit, plus compact `Switch account` chips while running.
 - **Switch sessions**: Tap the project name in Live to search by task, model, branch or account. Filter to pending requests, limits and failures with **Needs you**. Unsent drafts stay in memory, separate for each computer and pane.
 - **Search output**: Use the magnifier in fullscreen to search a stable snapshot or load more history, then copy a matching line. If text reached the desktop but Enter was not confirmed, inspect the terminal before using **Send Enter only**.
-- **Inbox, Projects & Quotas**: Cross-project Inbox (`All / Needs you / Finished`) with inline actions and full command inspection; searchable Projects & Worktrees with `Resume`, including Devin CLI; Accounts & Quotas with separate 5h and weekly meters. Failover respects the desktop's cross-provider policy.
+- **Live, Projects and Settings**. Open the session switcher in Live and choose **Needs you** to review pending approvals, limits and failures across projects. Projects lists worktrees and resumable sessions. Accounts shows separate five-hour and weekly quotas. Failover respects the desktop's cross-provider policy.
+- [Settings](design/native/settings.png) shows account availability and usage. Tap [Accounts](design/native/account-quotas.png) to expand profile quotas, reset times and failover order in place. In both [dark](design/native/account-quotas.png) and [light](design/native/account-quotas-light.png) themes, the rightmost column shows the percentage used. When space is limited, token counts and reset times move below each bar.
 - **In-App APK Self-Updater**: Checks `ilhamnadhif/ternarycode-mobile` GitHub Releases on launch & from `Settings → Check`, selects the phone's exact ABI (`arm64-v8a` / `armeabi-v7a` / `x86_64`), streams download with progress bar, verifies `SHA256SUMS.txt`, and launches Android's native PackageInstaller via `FileProvider`.
 - **Android OS Integration**: Tap an alert to review it in Live. Short, single-line commands with explicit one-time permission choices support **Allow once** and **Reject**. Rate-limit notifications can resume on an available account. If the app has restarted, the host has changed or the request is stale, no action is sent. Optional device authentication for approvals, haptics, and Slate Dark, Light and System themes.
 - **Interactive Demo Mode**: Preview every screen immediately without a desktop host from the Welcome screen.
@@ -33,4 +53,4 @@ adb install -r build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
 
 ## Design Specification
 
-Open [`design/index.html`](design/index.html) directly in any browser to view all 14 screens, the interactive prototype, Slate Dark/Light tokens, and the Companion API mapping.
+Open [`design/index.html`](design/index.html) directly in any browser to view Flutter captures, the 11-screen interactive prototype, Slate Dark/Light tokens, and the Companion API mapping.

@@ -5,6 +5,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../models/agent_prompt.dart';
 import '../theme/slate_theme.dart';
 import '../theme/slate_tokens.dart';
+import 'conversation_markdown.dart';
 
 /// One answer to an agent's question: an option (with text for a typed answer or a note after a
 /// No), the ticks of a list of several, or Esc.
@@ -188,9 +189,9 @@ class _AgentPromptCardState extends State<AgentPromptCard> {
 
   (Color, Color) _tone(SlateColors c) => switch (p.kind) {
     PromptKind.permission || PromptKind.trust => (c.input, c.inputTint),
-    PromptKind.plan => (c.hViolet, c.hVioletTint),
+    PromptKind.plan => (c.accentText, c.accentTint),
     PromptKind.question => (c.accent, c.accentTint),
-    PromptKind.update => (c.hGreen, c.hGreenTint),
+    PromptKind.update => (c.done, c.doneTint),
     PromptKind.select => (c.text2, c.raised),
   };
 
@@ -656,7 +657,7 @@ class _DetailBlock extends StatelessWidget {
     final cut = lines.length > limit;
     final shown = cut ? lines.take(limit).toList() : lines;
     final content = kind == DetailKind.plan
-        ? _PlanText(lines: shown)
+        ? ConversationMarkdown(shown.join('\n'), compact: true)
         : Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -770,7 +771,7 @@ class _DetailBlock extends StatelessWidget {
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                   child: kind == DetailKind.plan
-                      ? _PlanText(lines: text.split('\n'))
+                      ? ConversationMarkdown(text, compact: true)
                       : Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -786,85 +787,6 @@ class _DetailBlock extends StatelessWidget {
       ),
     );
   }
-}
-
-/// A plan in Markdown, drawn plainly: headings, bullets, code.
-class _PlanText extends StatelessWidget {
-  const _PlanText({required this.lines});
-
-  final List<String> lines;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.slate;
-    final out = <Widget>[];
-    var inCode = false;
-    for (final raw in lines) {
-      final l = raw.trimRight();
-      if (l.trimLeft().startsWith('```')) {
-        inCode = !inCode;
-        continue;
-      }
-      if (inCode) {
-        out.add(Text(l, style: SlateTypography.data(c, size: 11.5, color: c.termFg)));
-        continue;
-      }
-      if (l.trim().isEmpty) {
-        out.add(const SizedBox(height: 6));
-        continue;
-      }
-      final h = RegExp(r'^(#{1,4})\s+(.*)$').firstMatch(l.trimLeft());
-      if (h != null) {
-        final level = h.group(1)!.length;
-        out.add(
-          Padding(
-            padding: const EdgeInsets.only(top: 2, bottom: 2),
-            child: Text(
-              _inline(h.group(2)!),
-              style: SlateTypography.body(
-                c,
-                weight: FontWeight.w600,
-              ).copyWith(fontSize: level <= 1 ? 14.5 : (level == 2 ? 13.5 : 13)),
-            ),
-          ),
-        );
-        continue;
-      }
-      final b = RegExp(r'^(\s*)([-*•]|\d+\.)\s+(.*)$').firstMatch(l);
-      if (b != null) {
-        final depth = (b.group(1)!.length / 2).floor();
-        out.add(
-          Padding(
-            padding: EdgeInsets.only(left: 4.0 + depth * 12, top: 1, bottom: 1),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 16,
-                  child: Text(
-                    b.group(2)!.endsWith('.') ? b.group(2)! : '•',
-                    style: SlateTypography.body2(c).copyWith(color: c.text3),
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    _inline(b.group(3)!),
-                    style: SlateTypography.body2(c).copyWith(color: c.text),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-        continue;
-      }
-      out.add(Text(_inline(l.trim()), style: SlateTypography.body2(c).copyWith(color: c.text)));
-    }
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: out);
-  }
-
-  /// `**bold**` and `` `code` `` marks dropped (kept plain and readable).
-  String _inline(String s) => s.replaceAll('**', '').replaceAll('`', '');
 }
 
 class _OptionButton extends StatelessWidget {

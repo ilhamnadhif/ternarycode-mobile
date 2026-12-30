@@ -211,7 +211,7 @@ class AgentTile extends StatelessWidget {
         fit: BoxFit.contain,
       );
     } else if (kind == 'devin') {
-      child = Icon(PhosphorIconsRegular.robot, size: inner, color: c.hCyan);
+      child = Icon(PhosphorIconsRegular.robot, size: inner, color: c.text2);
     } else if (kind == 'gemini') {
       child = Icon(PhosphorIconsRegular.sparkle, size: inner, color: c.accentText);
     } else {
@@ -232,7 +232,7 @@ class AgentTile extends StatelessWidget {
   }
 }
 
-/// Deterministic Slate letter avatar (`S`, `T`, `A`, `M`, ...) with soft hue tint.
+/// Neutral project monogram. Color is reserved for session state.
 class ProjectAvatar extends StatelessWidget {
   const ProjectAvatar({
     super.key,
@@ -246,13 +246,12 @@ class ProjectAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.slate;
-    final (fg, bg) = c.projectHue(name);
     final letter = name.trim().isEmpty ? '?' : name.trim().characters.first.toUpperCase();
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: bg,
+        color: c.selected,
         borderRadius: BorderRadius.circular(size <= 20 ? 5 : 6),
       ),
       alignment: Alignment.center,
@@ -262,7 +261,7 @@ class ProjectAvatar extends StatelessWidget {
           fontFamily: 'JetBrainsMono',
           fontSize: (size * 0.46).clamp(10.5, 18),
           fontWeight: FontWeight.w600,
-          color: fg,
+          color: c.text2,
         ),
       ),
     );

@@ -5,11 +5,11 @@ Interactive HTML specification and clickable prototype for the TernaryCode Andro
 ## Open the Design
 
 Open `design/index.html` directly in any browser (works offline via `file://`, zero build step):
-- **All Screens (14)** — complete 4-flow board at Android `390 × 844` logical viewport.
+- **Screens** includes the native Flutter captures and 11 interactive prototype screens. Live groups sessions that need attention in the session switcher.
 - **Interactive Prototype** — live clickable Android phone (approve/reject agents, watch terminal output update, test 1-tap rate-limit failover, send prompts, switch hosts, toggle Dark/Light theme, and preview Android lock-screen quick-approve notifications).
 - **Tokens & API** — exact Slate Dark/Light colour palette, Companion API endpoints, and Flutter Android architecture summary.
 
-## Screen Inventory (14 Screens)
+## Interactive Screen Inventory
 
 | Flow | # | Screen | Purpose |
 | :--- | :-: | :--- | :--- |
@@ -21,12 +21,9 @@ Open `design/index.html` directly in any browser (works offline via `file://`, z
 | | 06 | Live · Rate Limit Failover | Orange limit Notice + same-provider prioritized `Resume on claude2` / cross-provider handoff |
 | | 07 | Live · Running & Switcher | Streaming Codex output, compact account swap chips, Esc/^C/Tab/arrows accessory strip |
 | | 08 | Fullscreen Terminal | Distraction-free output reader with A−/A+ zoom, wrap toggle, scrollback jump pill |
-| **03 Inbox & Projects** | 09 | Inbox · Attention Queue | All / Needs you / Finished segmented filter with inline Approve/Reject/Resume actions |
-| | 10 | Inbox · Item Detail | Command box, hook provenance, Approve/Reject/Open Live + embedded live terminal tail |
-| | 11 | Projects & Worktrees | Filterable project cards with Slate letter avatars, branches, worktrees, Live tags & Resume |
-| **04 Accounts & OS** | 12 | Accounts & Quotas | Summary strip, failover policy, ranked accounts with 5h + weekly meters & reset countdowns |
-| | 13 | Settings & APK Updates | Android Foreground Service keep-alive, per-event notifications, biometric lock, APK updater |
-| | 14 | Android Lock Screen | Native notification shade with inline `Approve`, `Reject`, and `Resume on claude2` actions |
+| **03 Projects** | 09 | Projects & Worktrees | Filterable project cards with Slate letter avatars, branches, worktrees, Live tags & Resume |
+| **04 Settings & OS** | 10 | Settings & Accounts | Switch host, expand quotas and failover order, change appearance, notifications, security and updates |
+| | 11 | Android Lock Screen | Native notification shade with inline `Approve`, `Reject`, and `Resume on claude2` actions |
 
 ## Desktop Companion API Alignment
 

@@ -8,9 +8,8 @@
 
   // Interactive prototype live state
   let state = createInitialState();
-  let route = 'live'; // 'welcome'|'qr'|'manual'|'live'|'fullscreen'|'inbox'|'inbox-detail'|'projects'|'accounts'|'settings'|'android-notif'
+  let route = 'live'; // 'welcome'|'qr'|'manual'|'live'|'fullscreen'|'projects'|'settings'|'android-notif'
   let overlay = null; // null | 'hosts'
-  let detailPaneId = 1;
   let manualErr = '';
   let toastText = '';
   let toastTimer = null;
@@ -20,6 +19,8 @@
   const specHost = $('#spec-host');
 
   function setTheme(t) {
+    state.appearance = t;
+    if (t === 'system') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     theme = t;
     document.documentElement.dataset.theme = t;
     $('#theme-label').textContent = t === 'dark' ? 'Dark' : 'Light';
@@ -39,18 +40,9 @@
   function renderSpecDrawer() {
     if (!specOpen) { specHost.innerHTML = ''; return; }
     const dark = theme === 'dark';
-    const surfaces = [
-      ['bg/window', dark ? '#09090B' : '#EDEDEF'],
-      ['bg/sheet', dark ? '#111113' : '#FBFBFC'],
-      ['bg/raised', dark ? '#1A1A1D' : '#FFFFFF'],
-      ['bg/inset', dark ? '#0C0C0E' : '#E9E9EC'],
-      ['accent', dark ? '#2E6BE6' : '#1F5FBF'],
-      ['status/input', dark ? '#F2B14B' : '#B26A00'],
-      ['status/running', dark ? '#6AA5FF' : '#2563C9'],
-      ['status/done', dark ? '#4DC48C' : '#15804E'],
-      ['status/failed', dark ? '#F06A64' : '#C7352D'],
-      ['status/limited', dark ? '#F29441' : '#C2560A'],
-    ];
+    const tokens = getComputedStyle(document.documentElement);
+    const surfaces = ['window', 'chrome', 'raised', 'inset', 'accent', 'input', 'running', 'done', 'failed', 'limited']
+      .map(name => [name, tokens.getPropertyValue('--' + name).trim()]);
     specHost.innerHTML = `<div class="spec-drawer"><div class="spec-panel">
       <div class="spec-col">
         <h4>Slate Tokens (${dark ? 'Dark' : 'Light'})</h4>
@@ -88,16 +80,33 @@
     root.innerHTML = `<div class="board">
       <div class="board-intro">
         <div>
-          <h1>TernaryCode Mobile — Complete UI Design</h1>
-          <p>14 Android screens designed with TernaryCode’s <b>Slate</b> design language (neutral surfaces, 1 px hairlines, one blue accent, colour + shape status glyphs). Click <b>Try live</b> on any screen to interact with the working prototype.</p>
+          <h1>TernaryCode Mobile</h1>
+          <p>Open a Flutter screenshot to inspect it at full size. Choose <b>Try live</b> below to explore the interactive terminal prototype.</p>
         </div>
         <div class="board-meta">
           <span>390 × 844 · Android</span>
-          <span>14 Screens · 4 Flows</span>
+          <span>${FLOWS.flatMap(flow => flow.screens).length} interactive screens</span>
           <span>Slate Dark &amp; Light</span>
           <span>Flutter + Impeller</span>
         </div>
       </div>
+      <section class="captures" aria-label="Flutter screenshots with example data">
+        ${[
+          ['settings', 'Settings'],
+          ['account-quotas', 'Accounts · Dark'],
+          ['account-quotas-light', 'Accounts · Light'],
+          ['multilingual', 'Multilingual chat'],
+          ['chat-dark', 'Chat · Dark'],
+          ['chat-light', 'Chat · Light'],
+          ['effort', 'Reasoning effort'],
+          ['pipelines', 'GitLab pipelines'],
+          ['needs-you', 'Sessions · Needs you'],
+        ].map(([file, label]) => `
+          <a href="native/${file}.png">
+            ${label}
+            <img src="native/${file}.png" alt="${label} on Android">
+          </a>`).join('')}
+      </section>
       ${FLOWS.map(flow => `
         <section class="flow-sec" id="${flow.id}">
           <div class="flow-head">
@@ -134,10 +143,7 @@
       const idx = Math.max(0, state.panes.findIndex(p => p.id === state.selectedPane));
       return screens.fullscreen(state, idx);
     }
-    if (route === 'inbox') return screens.inbox(state);
-    if (route === 'inbox-detail') return screens['inbox-detail'](state, detailPaneId);
     if (route === 'projects') return screens.projects(state);
-    if (route === 'accounts') return screens.accounts(state);
     if (route === 'settings') return screens.settings(state);
     if (route === 'android-notif') return screens['android-notif']();
     return screens.live(state);
@@ -146,7 +152,10 @@
   function renderProtoPhone() {
     const phone = $('#proto-phone');
     if (!phone) return;
+    const previousScroll = phone.querySelector('.settings-page')?.scrollTop || 0;
     phone.innerHTML = renderProtoContent() + (toastText ? `<div class="m-toast"><span class="dot ok"></span><span>${toastText}</span></div>` : '');
+    const settings = phone.querySelector('.settings-page');
+    if (settings) settings.scrollTop = previousScroll;
     // Update jump list highlight
     document.querySelectorAll('.proto-jump').forEach(b => {
       const target = b.dataset.protoJump;
@@ -158,17 +167,14 @@
   function renderProtoStage() {
     const jumps = [
       ['live', '05', 'Live Terminal'],
-      ['inbox', '09', 'Inbox Queue'],
-      ['inbox-detail', '10', 'Inbox Detail'],
-      ['projects', '11', 'Projects & Sessions'],
-      ['accounts', '12', 'Accounts & Quotas'],
+      ['projects', '09', 'Projects & Sessions'],
       ['fullscreen', '08', 'Fullscreen Terminal'],
-      ['settings', '13', 'Settings & Updates'],
+      ['settings', '10', 'Settings & Accounts'],
       ['hosts', '04', 'Host Switcher Sheet'],
       ['welcome', '01', 'Welcome / Pair'],
       ['qr', '02', 'QR Camera Scanner'],
       ['manual', '03', 'Manual Pairing'],
-      ['android-notif', '14', 'Android Lock Screen'],
+      ['android-notif', '11', 'Android Lock Screen'],
     ];
 
     root.innerHTML = `<div class="proto-stage">
@@ -216,7 +222,6 @@
     else if (screenId === 'live-ask') { route = 'live'; state.selectedPane = 1; }
     else if (screenId === 'live-limit') { route = 'live'; state.selectedPane = 2; }
     else if (screenId === 'live-run') { route = 'live'; state.selectedPane = 3; }
-    else if (screenId === 'inbox-detail') { route = 'inbox-detail'; detailPaneId = 1; }
     else { route = screenId; }
     syncModeButtons();
     render();
@@ -231,7 +236,6 @@
       pane.statusLabel = 'Running';
       pane.htmlOut += `\n<span class="d">  ⎿  Approved from Android · running…</span>`;
       showToast(`Approved ${pane.project} · ${pane.label}`);
-      if (route === 'inbox-detail') route = 'live';
       state.selectedPane = pane.id;
       renderProtoPhone();
       setTimeout(() => {
@@ -249,7 +253,6 @@
       pane.statusLabel = 'Idle';
       pane.htmlOut += `\n<span class="r">  ⎿  Rejected (Esc sent from phone)</span>\n<span class="d">&gt; </span><span class="cur"></span>`;
       showToast(`Rejected command in ${pane.project}`);
-      if (route === 'inbox-detail') route = 'inbox';
       renderProtoPhone();
     } else if (kind === 'interrupt') {
       pane.status = 'idle';
@@ -331,14 +334,10 @@
     else if (act === 'go-screen') { overlay = null; route = actEl.dataset.screen; renderProtoPhone(); }
     else if (act === 'open-hosts') { overlay = 'hosts'; renderProtoPhone(); }
     else if (act === 'close-overlay') { overlay = null; renderProtoPhone(); }
-    else if (act === 'open-settings') { overlay = null; route = 'settings'; renderProtoPhone(); }
-    else if (act === 'close-settings') { route = 'live'; renderProtoPhone(); }
     else if (act === 'open-fullscreen') { route = 'fullscreen'; renderProtoPhone(); }
     else if (act === 'close-fullscreen') { route = 'live'; renderProtoPhone(); }
     else if (act === 'select-pane') { state.selectedPane = Number(actEl.dataset.pane); renderProtoPhone(); }
     else if (act === 'focus-pane') { state.selectedPane = Number(actEl.dataset.pane); route = 'live'; overlay = null; renderProtoPhone(); }
-    else if (act === 'open-inbox-detail') { detailPaneId = Number(actEl.dataset.pane); route = 'inbox-detail'; renderProtoPhone(); }
-    else if (act === 'inbox-filter') { state.inboxFilter = actEl.dataset.filter; renderProtoPhone(); }
     else if (act === 'quick') { handleQuickAction(Number(actEl.dataset.pane), actEl.dataset.kind); }
     else if (act === 'failover') { handleFailover(Number(actEl.dataset.pane), actEl.dataset.profile); }
     else if (act === 'notif-approve') { handleQuickAction(1, 'approve'); route = 'live'; renderProtoPhone(); }
@@ -380,6 +379,11 @@
       route = 'live';
       showToast(`Resuming “${actEl.dataset.title}” in ${actEl.dataset.proj}`);
       renderProtoPhone();
+    }
+    else if (act === 'toggle-accounts') {
+      state.showAccounts = !state.showAccounts;
+      renderProtoPhone();
+      $('#proto-phone .account-toggle').focus({ preventScroll: true });
     }
     else if (act === 'toggle-failover') {
       state.failoverMode = state.failoverMode === 'auto' ? 'manual' : 'auto';

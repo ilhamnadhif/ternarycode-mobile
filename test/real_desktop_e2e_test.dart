@@ -17,6 +17,43 @@ import 'package:ternarycode_mobile/services/storage_service.dart';
 import 'package:ternarycode_mobile/state/app_controller.dart';
 
 void main() {
+  // A throwaway desktop with scripts/e2e-native-chat.py and its local git fixture.
+  // This opt-in test does not require a signed-in provider.
+  final nativeFixture = Platform.environment['TC_NATIVE_FIXTURE'];
+  if (nativeFixture != null) {
+    test('paired native fixture reads Git and sends a versioned draft', () async {
+      final info = jsonDecode(File(nativeFixture).readAsStringSync()) as Map<String, dynamic>;
+      final ctrl = AppController(api: CompanionApi(), storage: InMemoryStorageService(),
+          notifications: NoopNotificationService());
+      addTearDown(ctrl.dispose);
+      await ctrl.init();
+      expect(await ctrl.pairHost(rawUrl: 'http://127.0.0.1:${info['port']}',
+          code: info['token'] as String, deviceName: 'Flutter fixture'), isNull);
+      final epoch = ctrl.hostEpoch;
+      final pane = ctrl.snapshot.panes.singleWhere((p) => p.chat != null);
+      expect(pane.chat?['repository'], isTrue);
+      expect(pane.readOnly, isFalse);
+      final data = await ctrl.workspaceRequest(epoch, pane, 'project/history',
+          {'pane': pane.id, 'view': 'commits'});
+      expect((data['rows'] as List).first['title'], 'init');
+      final version = pane.chat!['draft']['version'];
+      final draft = await ctrl.workspaceRequest(epoch, pane, 'draft', {
+        'pane':pane.id,'version':version,'operation':'edit','text':'hello','files':[],
+      });
+      expect(draft['draft']['text'], 'hello');
+      final sent = await ctrl.workspaceRequest(epoch, pane, 'draft', {
+        'pane':pane.id,'version':draft['draft']['version'],'operation':'send',
+        'text':'hello','files':[],
+      });
+      expect(sent['draft']['text'], isEmpty);
+      for(var i=0;i<60;i++){
+        final snapshot=ctrl.snapshot.panes.singleWhere((p)=>p.id==pane.id);
+        if ((snapshot.chat!['items'] as List).any((m)=>m['text']=='Native chat reply')) return;
+        await Future<void>.delayed(const Duration(milliseconds:100));
+      }
+      fail('No fixture response in the live snapshot');
+    });
+  }
   final shellInfo = Platform.environment['TC_REAL_SHELL'];
   if (shellInfo != null) {
     test('real desktop shell: pair, start a PTY, send, stream and read history', () async {

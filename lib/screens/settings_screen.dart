@@ -4,23 +4,22 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../state/app_controller.dart';
 import '../theme/slate_theme.dart';
 import '../theme/slate_tokens.dart';
+import '../widgets/account_section.dart';
 import '../widgets/slate_widgets.dart';
 import '../widgets/update_sheet.dart';
 
-/// Screen 13 · Settings, Android Notifications, Appearance & In-App APK Self-Updater.
+/// Computer accounts and phone preferences share one scrollable tab.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
     required this.controller,
     required this.onOpenHosts,
     required this.onOpenShadePreview,
-    required this.onUnpaired,
   });
 
   final AppController controller;
   final VoidCallback onOpenHosts;
   final VoidCallback onOpenShadePreview;
-  final VoidCallback onUnpaired;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -46,276 +45,205 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.slate;
-    return ListenableBuilder(
-      listenable: widget.controller,
-      builder: (context, _) {
-        final ctrl = widget.controller;
-        final host = ctrl.activeHost;
-        final s = ctrl.settings;
-        final pendingUpdate = ctrl.availableUpdate;
-        final hasUpdate = pendingUpdate?.hasUpdate ?? false;
+    final ctrl = widget.controller;
+    final host = ctrl.activeHost;
+    final s = ctrl.settings;
+    final pendingUpdate = ctrl.availableUpdate;
+    final hasUpdate = pendingUpdate?.hasUpdate ?? false;
+    final titleStyle = SlateTypography.body(c, weight: FontWeight.w500);
 
-        return Scaffold(
-          backgroundColor: c.window,
-          body: SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-              children: [
-                Row(
+    Widget toggle(
+      String label,
+      String description,
+      bool value,
+      ValueChanged<bool> change, {
+      bool first = false,
+    }) => SlateRow(
+      showTopDivider: !first,
+      title: Text(label, style: titleStyle),
+      subtitle: description,
+      subtitleLines: 3,
+      trailing: SlateSwitch(value: value, onChanged: change),
+    );
+
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 760),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                'Settings',
+                style: SlateTypography.title(c, size: 24),
+              ),
+            ),
+            const SizedBox(height: 14),
+            SlateCard(
+              child: SlateRow(
+                leading: Icon(
+                  PhosphorIconsRegular.desktop,
+                  size: 22,
+                  color: c.text2,
+                ),
+                title: Row(
                   children: [
-                    SlateIconButton(
-                      icon: PhosphorIconsRegular.arrowLeft,
-                      tooltip: 'Back',
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
+                    Flexible(
                       child: Text(
-                        'Settings',
+                        host?.name ?? 'No paired computer',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: SlateTypography.title(c, size: 19),
+                        style: titleStyle,
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    SlateGoButton(
-                      label: 'Shade preview',
-                      icon: PhosphorIconsRegular.bell,
-                      onTap: widget.onOpenShadePreview,
+                    const SizedBox(width: 7),
+                    Icon(
+                      Icons.circle,
+                      size: 7,
+                      color: ctrl.phase == ConnectionPhase.connected
+                          ? c.done
+                          : ctrl.showOfflineWall
+                          ? c.failed
+                          : c.input,
                     ),
                   ],
                 ),
-                const SizedBox(height: 18),
-
-                if (hasUpdate && pendingUpdate != null) ...[
-                  SlateCard(
-                    borderColor: c.accent.withValues(alpha: 0.45),
-                    child: SlateRow(
-                      leading: Icon(
-                        PhosphorIconsRegular.arrowCircleDown,
-                        size: 18,
-                        color: c.accentText,
-                      ),
-                      title: Text(
-                        'Update available · v${pendingUpdate.latestVersion}',
-                        style: SlateTypography.body(c, weight: FontWeight.w500),
-                      ),
-                      monoSubtitle:
-                          'Current v${ctrl.appVersion} · tap to download & install',
-                      trailing: const SlateTag(label: 'Install'),
-                      onTap: () => showApkUpdateSheet(
-                        context: context,
-                        updater: ctrl.updater,
-                        release: pendingUpdate,
-                        onToast: ctrl.showToast,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                ],
-
-                const SlateSectionLabel('Connection'),
-                const SizedBox(height: 8),
-                SlateCard(
-                  child: Column(
-                    children: [
-                      SlateRow(
-                        leading: Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: ctrl.phase == ConnectionPhase.connected
-                                ? c.done
-                                : c.input,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        title: Text(
-                          host?.name ?? 'No paired computer',
-                          style:
-                              SlateTypography.body(c, weight: FontWeight.w500),
-                        ),
-                        monoSubtitle: host != null
-                            ? '${host.baseUrl} · ${host.via}'
-                            : 'Tap to pair',
-                        trailing:
-                            Text('Switch', style: SlateTypography.data(c)),
-                        onTap: widget.onOpenHosts,
-                      ),
-                      SlateRow(
-                        showTopDivider: true,
-                        title: Text(
-                          'Background keep-alive',
-                          style:
-                              SlateTypography.body(c, weight: FontWeight.w500),
-                        ),
-                        subtitle: 'Stay connected while Android allows it',
-                        trailing: SlateSwitch(
-                          value: s.keepAlive,
-                          onChanged: (v) =>
-                              ctrl.updateSettings(s.copyWith(keepAlive: v)),
-                        ),
-                      ),
-                    ],
-                  ),
+                subtitleLines: 3,
+                monoSubtitle: host == null
+                    ? 'Tap to pair'
+                    : '${host.baseUrl} · ${host.via}',
+                trailing: Icon(
+                  PhosphorIconsRegular.caretDown,
+                  size: 16,
+                  color: c.text2,
                 ),
-
-                const SizedBox(height: 18),
-                const SlateSectionLabel('Android notifications'),
-                const SizedBox(height: 8),
-                SlateCard(
-                  child: Column(
-                    children: [
-                      SlateRow(
-                        title: Text(
-                          'Agent requests',
-                          style:
-                              SlateTypography.body(c, weight: FontWeight.w500),
-                        ),
-                        subtitle: 'Review the request before answering',
-                        trailing: SlateSwitch(
-                          value: s.notifInput,
-                          onChanged: (v) =>
-                              ctrl.updateSettings(s.copyWith(notifInput: v)),
-                        ),
-                      ),
-                      SlateRow(
-                        showTopDivider: true,
-                        title: Text(
-                          'Rate limit & failover',
-                          style:
-                              SlateTypography.body(c, weight: FontWeight.w500),
-                        ),
-                        subtitle: 'Review available accounts in Live',
-                        trailing: SlateSwitch(
-                          value: s.notifLimit,
-                          onChanged: (v) =>
-                              ctrl.updateSettings(s.copyWith(notifLimit: v)),
-                        ),
-                      ),
-                      SlateRow(
-                        showTopDivider: true,
-                        title: Text(
-                          'Command failed',
-                          style:
-                              SlateTypography.body(c, weight: FontWeight.w500),
-                        ),
-                        subtitle: 'Non-zero exits and agent errors',
-                        trailing: SlateSwitch(
-                          value: s.notifFailed,
-                          onChanged: (v) =>
-                              ctrl.updateSettings(s.copyWith(notifFailed: v)),
-                        ),
-                      ),
-                      SlateRow(
-                        showTopDivider: true,
-                        title: Text(
-                          'Haptic feedback',
-                          style:
-                              SlateTypography.body(c, weight: FontWeight.w500),
-                        ),
-                        subtitle: 'Tactile confirmation on Approve & Stop',
-                        trailing: SlateSwitch(
-                          value: s.haptics,
-                          onChanged: (v) =>
-                              ctrl.updateSettings(s.copyWith(haptics: v)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 18),
-                const SlateSectionLabel('Appearance'),
-                const SizedBox(height: 8),
-                SlateCard(
-                  padding: const EdgeInsets.all(10),
-                  child: SlateSegmented<ThemeMode>(
-                    value: s.themeMode,
-                    items: const [
-                      (ThemeMode.dark, 'Dark', null),
-                      (ThemeMode.light, 'Light', null),
-                      (ThemeMode.system, 'System', null),
-                    ],
-                    onChanged: (mode) =>
-                        ctrl.updateSettings(s.copyWith(themeMode: mode)),
-                  ),
-                ),
-
-                const SizedBox(height: 18),
-                const SlateSectionLabel('App & security'),
-                const SizedBox(height: 8),
-                SlateCard(
-                  child: Column(
-                    children: [
-                      SlateRow(
-                        title: Text(
-                          'Biometric unlock',
-                          style:
-                              SlateTypography.body(c, weight: FontWeight.w500),
-                        ),
-                        subtitle: 'Verify your identity before approval',
-                        trailing: SlateSwitch(
-                          value: s.biometric,
-                          onChanged: (v) =>
-                              ctrl.updateSettings(s.copyWith(biometric: v)),
-                        ),
-                      ),
-                      SlateRow(
-                        showTopDivider: true,
-                        title: Text(
-                          'TernaryCode Mobile',
-                          style:
-                              SlateTypography.body(c, weight: FontWeight.w500),
-                        ),
-                        monoSubtitle:
-                            'v${ctrl.appVersion} · GitHub APK self-updater',
-                        trailing: SlateGoButton(
-                          label: _checkingUpdate
-                              ? 'Checking…'
-                              : (hasUpdate ? 'Update' : 'Check'),
-                          onTap: _checkUpdates,
-                        ),
-                        onTap: _checkUpdates,
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 18),
-                if (ctrl.isDemoMode) ...[
-                  SlateButton(
-                    label: 'Exit demo',
-                    icon: PhosphorIconsRegular.arrowLeft,
-                    variant: SlateButtonVariant.secondary,
-                    expanded: true,
-                    onPressed: () {
-                      ctrl.exitDemoMode();
-                      widget.onUnpaired();
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                SlateButton(
-                  label: 'Unpair this device',
-                  icon: PhosphorIconsRegular.signOut,
-                  variant: SlateButtonVariant.danger,
-                  expanded: true,
-                  onPressed: () async {
-                    await ctrl.unpairActiveHost();
-                    if (!context.mounted) return;
-                    if (!ctrl.isPaired) {
-                      widget.onUnpaired();
-                    } else {
-                      Navigator.of(context).pop();
-                    }
-                  },
+                onTap: widget.onOpenHosts,
+              ),
+            ),
+            const SizedBox(height: 10),
+            AccountSection(controller: ctrl),
+            const SizedBox(height: 20),
+            const SlateSectionLabel('Appearance'),
+            const SizedBox(height: 8),
+            SlateSegmented<ThemeMode>(
+              value: s.themeMode,
+              items: const [
+                (ThemeMode.dark, 'Dark', null),
+                (ThemeMode.light, 'Light', null),
+                (ThemeMode.system, 'System', null),
+              ],
+              onChanged: (mode) =>
+                  ctrl.updateSettings(s.copyWith(themeMode: mode)),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const Expanded(child: SlateSectionLabel('Notifications')),
+                TextButton(
+                  onPressed: widget.onOpenShadePreview,
+                  child: const Text('Preview'),
                 ),
               ],
             ),
-          ),
-        );
-      },
+            SlateCard(
+              child: Column(
+                children: [
+                  toggle(
+                    'Agent requests',
+                    'Review questions and approvals',
+                    s.notifInput,
+                    (v) => ctrl.updateSettings(s.copyWith(notifInput: v)),
+                    first: true,
+                  ),
+                  toggle(
+                    'Rate limit & failover',
+                    'Get alerted when an account hits its limit',
+                    s.notifLimit,
+                    (v) => ctrl.updateSettings(s.copyWith(notifLimit: v)),
+                  ),
+                  toggle(
+                    'Command failed',
+                    'Non-zero exits and agent errors',
+                    s.notifFailed,
+                    (v) => ctrl.updateSettings(s.copyWith(notifFailed: v)),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            const SlateSectionLabel('App & security'),
+            const SizedBox(height: 8),
+            SlateCard(
+              child: Column(
+                children: [
+                  toggle(
+                    'Background keep-alive',
+                    'Stay connected while Android allows it',
+                    s.keepAlive,
+                    (v) => ctrl.updateSettings(s.copyWith(keepAlive: v)),
+                    first: true,
+                  ),
+                  toggle(
+                    'Haptic feedback',
+                    'Vibrate on approval and stop',
+                    s.haptics,
+                    (v) => ctrl.updateSettings(s.copyWith(haptics: v)),
+                  ),
+                  toggle(
+                    'Biometric unlock',
+                    'Verify your identity before approval',
+                    s.biometric,
+                    (v) => ctrl.updateSettings(s.copyWith(biometric: v)),
+                  ),
+                  SlateRow(
+                    showTopDivider: true,
+                    title: Text('TernaryCode Mobile', style: titleStyle),
+                    subtitleLines: 2,
+                    monoSubtitle: hasUpdate
+                        ? 'v${ctrl.appVersion} → v${pendingUpdate!.latestVersion}'
+                        : 'v${ctrl.appVersion}',
+                    trailing: SlateTag(
+                      label: _checkingUpdate
+                          ? 'Checking…'
+                          : hasUpdate
+                          ? 'Update'
+                          : 'Check',
+                    ),
+                    onTap: hasUpdate
+                        ? () => showApkUpdateSheet(
+                            context: context,
+                            updater: ctrl.updater,
+                            release: pendingUpdate!,
+                            onToast: ctrl.showToast,
+                          )
+                        : _checkUpdates,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+            if (ctrl.isDemoMode) ...[
+              SlateButton(
+                label: 'Exit demo',
+                icon: PhosphorIconsRegular.arrowLeft,
+                variant: SlateButtonVariant.secondary,
+                expanded: true,
+                onPressed: ctrl.exitDemoMode,
+              ),
+              const SizedBox(height: 12),
+            ],
+            SlateButton(
+              label: 'Unpair this device',
+              icon: PhosphorIconsRegular.signOut,
+              variant: SlateButtonVariant.danger,
+              expanded: true,
+              onPressed: ctrl.unpairActiveHost,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

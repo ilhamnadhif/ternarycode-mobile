@@ -1,0 +1,489 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../models/companion_models.dart';
+import '../services/native_chat.dart';
+import '../state/app_controller.dart';
+import '../theme/slate_theme.dart';
+import '../theme/slate_tokens.dart';
+import 'agent_prompt_card.dart';
+import 'conversation_markdown.dart';
+
+part 'native_messages.dart';
+part 'native_controls.dart';
+
+class NativeWorkspace extends StatefulWidget {
+  const NativeWorkspace({
+    super.key,
+    required this.controller,
+    required this.pane,
+    required this.header,
+    this.draft,
+  });
+  final AppController controller;
+  final CompanionPane pane;
+  final Widget header;
+  final ChatDraft? draft;
+
+  @override
+  State<NativeWorkspace> createState() => _WorkspaceState();
+}
+
+class _WorkspaceState extends State<NativeWorkspace> {
+  late final int epoch = ctrl.hostEpoch;
+  AppController get ctrl => widget.controller;
+  CompanionPane get pane => widget.pane;
+  Json get chat => pane.chat ?? const {};
+  ChatDraft? get draft => widget.draft;
+  SlateColors get c => context.slate;
+  bool get connected => ctrl.phase == ConnectionPhase.connected;
+  bool get writable => connected && !pane.readOnly;
+  bool get running => pane.effectiveStatus == 'running';
+  bool get ready => writable && chat['ready'] == true;
+  final scroll = ScrollController();
+  final focus = FocusNode();
+  final history = <int, Json>{};
+  final thumbnails = <Object, Future<ChatFile>>{};
+  bool more = false,
+      loading = false,
+      searching = false,
+      away = false,
+      applying = false;
+  String query = '';
+  Timer? hintsTimer;
+  int hintsGeneration = 0;
+  List<String> hints = [];
+  final downloading = <Object>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _merge();
+    scroll.addListener(() {
+      final shifted = scroll.offset > 180;
+      if (away != shifted) setState(() => away = shifted);
+    });
+  }
+
+  @override
+  void didUpdateWidget(NativeWorkspace oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _merge();
+  }
+
+  void _merge() {
+    final items = rows(chat['items']);
+    if (items.isEmpty) {
+      history.clear();
+      more = false;
+      return;
+    }
+    // Keep preceding pages as the desktop window advances. The last
+    // message can change on every event, including tool completion.
+    final first = items.first['id'];
+    if (chat['older'] != true || !history.containsKey(first)) {
+      history.clear();
+      more = chat['older'] == true;
+    } else {
+      final keys = history.keys.toList();
+      for (final id in keys.skip(keys.indexOf(first))) {
+        history.remove(id);
+      }
+    }
+    for (final item in items) {
+      history[item['id']] = item;
+    }
+  }
+
+  @override
+  void dispose() {
+    hintsTimer?.cancel();
+    scroll.dispose();
+    focus.dispose();
+    super.dispose();
+  }
+
+  void refresh() {
+    if (mounted) setState(() {});
+  }
+
+  Future<Json> request(String endpoint, Json body) async {
+    if (!mounted) throw StateError('Session closed.');
+    return ctrl.workspaceRequest(epoch, pane, endpoint, body);
+  }
+
+  void notice(Object message) {
+    if (mounted && ctrl.hostEpoch == epoch) ctrl.showToast(message.toString());
+  }
+
+  Future<void> earlier() async {
+    if (loading || history.isEmpty) return;
+    final anchor = history.keys.first;
+    setState(() => loading = true);
+    try {
+      final data = await request('chat/history', {
+        'pane': pane.id,
+        'thread': chat['thread'],
+        'message': anchor,
+      });
+      if (!mounted || history.keys.firstOrNull != anchor) return;
+      final items = rows(data['items']);
+      final merged = {
+        for (final item in items) item['id'] as int: item,
+        ...history,
+      };
+      more = data['older'] == true && merged.length > history.length;
+      history
+        ..clear()
+        ..addAll(merged);
+    } catch (e) {
+      notice(e);
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> action(String name, [String text = '']) async {
+    if (!mounted || !writable || applying) return;
+    setState(() => applying = true);
+    try {
+      await request('pane/${pane.id}/input', {
+        'action': name,
+        'text': text,
+        'enter': false,
+      });
+    } catch (e) {
+      notice(e);
+    } finally {
+      if (mounted) setState(() => applying = false);
+    }
+  }
+
+  Future<bool> confirm(String title, String description, String accept) async {
+    return await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(title),
+            content: SingleChildScrollView(child: Text(description)),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(accept),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  Future<T?> sheet<T>(
+    String title,
+    List<Widget> Function(BuildContext) contents,
+  ) {
+    focus.unfocus();
+    return showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: c.sheet,
+      showDragHandle: true,
+      builder: (ctx) => ListenableBuilder(
+        listenable: ctrl,
+        builder: (ctx, _) {
+          if (!mounted ||
+              ctrl.hostEpoch != epoch ||
+              !ctrl.snapshot.panes.any(
+                (p) => p.id == pane.id && p.chat?['thread'] == chat['thread'],
+              )) {
+            return const SafeArea(
+              child: ListTile(title: Text('Session closed')),
+            );
+          }
+          return SafeArea(
+            top: false,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * .75,
+              ),
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(
+                      title,
+                      style: SlateTypography.title(c, size: 19),
+                    ),
+                  ),
+                  ...contents(ctx),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget link(
+    IconData icon,
+    String label,
+    VoidCallback? open, {
+    Color? color,
+  }) => TextButton.icon(
+    onPressed: open,
+    style: TextButton.styleFrom(
+      foregroundColor: color ?? c.text2,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      minimumSize: const Size(0, 42),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    ),
+    icon: Icon(icon, size: 17),
+    label: Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+    ),
+  );
+
+  Widget _toolbar() {
+    final agents = rows(chat['agents']);
+    final active = agents.where((a) => a['tone'] == 'live').length;
+    final plan = rows(chat['plan']);
+    final queue = chat['queued'] ?? 0;
+    final compact =
+        MediaQuery.sizeOf(context).width < 380 ||
+        MediaQuery.textScalerOf(context).scale(13) > 15;
+    final planCount =
+        "${plan.where((p) => p['status'] == 'done').length}/${plan.length}";
+    Widget item(
+      IconData icon,
+      String label,
+      String count,
+      VoidCallback callback, {
+      Color? color,
+    }) {
+      if (!compact) return link(icon, label, callback, color: color);
+      return Tooltip(
+        message: label,
+        child: Semantics(
+          label: label,
+          button: true,
+          child: link(icon, count, callback, color: color),
+        ),
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.lineSubtle)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  if (agents.isNotEmpty)
+                    item(
+                      Icons.groups_2_outlined,
+                      active > 0
+                          ? '$active running'
+                          : 'Agents · ${agents.length}',
+                      '${active > 0 ? active : agents.length}',
+                      showAgents,
+                      color: active > 0 ? c.running : null,
+                    ),
+                  if (plan.isNotEmpty || chat['proposal'] != null)
+                    item(
+                      Icons.checklist_rounded,
+                      plan.isEmpty ? 'Plan' : 'Plan $planCount',
+                      plan.isEmpty ? 'Plan' : planCount,
+                      showPlan,
+                    ),
+                  if (queue > 0)
+                    item(
+                      chat['queue_paused'] == true
+                          ? Icons.pause_circle_outline
+                          : Icons.playlist_play_rounded,
+                      chat['queue_paused'] == true
+                          ? '$queue paused'
+                          : '$queue queued',
+                      '$queue',
+                      showQueue,
+                      color: chat['queue_paused'] == true
+                          ? c.input
+                          : c.accentText,
+                    ),
+                  if (agents.isEmpty &&
+                      plan.isEmpty &&
+                      chat['proposal'] == null &&
+                      queue == 0)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.fork_right_rounded,
+                            size: 16,
+                            color: c.text3,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            pane.branch ?? pane.projectName,
+                            style: TextStyle(
+                              color: c.text2,
+                              fontSize: 12,
+                              fontFamily: SlateTypography.mono,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: searching ? 'Close search' : 'Search conversation',
+            icon: Icon(searching ? Icons.close : Icons.search, size: 20),
+            onPressed: () => setState(() {
+              searching = !searching;
+              query = '';
+            }),
+          ),
+          IconButton(
+            tooltip: 'Session details',
+            icon: const Icon(Icons.more_horiz),
+            onPressed: details,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _dock(bool compact) {
+    final prompt = pane.prompt;
+    if (pane.readOnly) {
+      final parent = pane.parentPane;
+      return ListTile(
+        leading: const Icon(Icons.lock_outline, size: 18),
+        title: const Text('Read-only agent'),
+        trailing:
+            parent != null && ctrl.snapshot.panes.any((p) => p.id == parent)
+            ? TextButton(
+                onPressed: () => ctrl.focusPane(parent),
+                child: const Text('Open parent'),
+              )
+            : null,
+      );
+    }
+    if (!connected) {
+      return const ListTile(
+        title: Text('Reconnecting…'),
+        leading: Icon(Icons.cloud_off_outlined),
+      );
+    }
+    if (prompt != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: AgentPromptCard(
+          key: ValueKey((pane.id, prompt.id)),
+          prompt: prompt,
+          agentLabel: pane.label,
+          answering: ctrl.isAnswering(pane.id, prompt.id),
+          compact: compact,
+          onAnswer: (a) => ctrl.answerPrompt(
+            pane.id,
+            prompt,
+            option: a.option,
+            text: a.text,
+            checked: a.checked,
+            cancel: a.cancel,
+          ),
+        ),
+      );
+    }
+    if (draft == null || !draft!.available) {
+      return const ListTile(
+        title: Text('Check the composer on desktop.'),
+        leading: Icon(Icons.desktop_windows_outlined),
+      );
+    }
+    return ListenableBuilder(
+      listenable: draft!,
+      builder: (context, _) => composer(draft!, compact),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (ctx, bounds) {
+        final small = bounds.maxHeight < 420;
+        final tiny = bounds.maxHeight < 260;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!small) widget.header,
+            if (!tiny && pane.chat != null) _toolbar(),
+            if (searching && !tiny)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: TextField(
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    hintText: 'Search loaded messages',
+                    isDense: true,
+                  ),
+                  onChanged: (s) =>
+                      setState(() => query = s.trim().toLowerCase()),
+                ),
+              ),
+            Expanded(
+              child: pane.chat == null
+                  ? SingleChildScrollView(
+                      padding: const EdgeInsets.all(16),
+                      child: SelectableText(pane.output),
+                    )
+                  : messages(),
+            ),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight:
+                    bounds.maxHeight *
+                    (tiny
+                        ? 0.94
+                        : small
+                        ? 0.64
+                        : 0.49),
+              ),
+              child: SingleChildScrollView(
+                reverse: true,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 840),
+                    child: _dock(small),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}

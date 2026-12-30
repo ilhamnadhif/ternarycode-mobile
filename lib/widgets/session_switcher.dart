@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../models/companion_models.dart';
+import '../screens/repository_screen.dart';
 import '../state/app_controller.dart';
 import '../theme/agent_icons.dart';
 import '../theme/slate_theme.dart';
@@ -15,14 +16,13 @@ class SessionHeader extends StatelessWidget {
     required this.pane,
     required this.onHosts,
     required this.onProjects,
-    required this.onSettings,
     required this.onSwitch,
     this.onSpawn,
   });
 
   final AppController controller;
   final CompanionPane pane;
-  final VoidCallback onHosts, onProjects, onSettings, onSwitch;
+  final VoidCallback onHosts, onProjects, onSwitch;
   final VoidCallback? onSpawn;
 
   @override
@@ -38,7 +38,18 @@ class SessionHeader extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       child: Row(
         children: [
-          Tooltip(
+          if (pane.chat?['repository'] == true && !pane.readOnly)
+            IconButton(
+              tooltip: 'Git history and CI/CD',
+              onPressed: () {
+                final epoch = controller.hostEpoch;
+                Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => RepositoryScreen(controller: controller, pane: pane, epoch: epoch),
+                ));
+              },
+              icon: Icon(PhosphorIconsRegular.gitBranch, color: c.text2, size: 22),
+            )
+          else Tooltip(
             message: 'Open projects',
             child: InkWell(
               onTap: onProjects,
@@ -160,14 +171,6 @@ class SessionHeader extends StatelessWidget {
               onPressed: onSpawn,
               icon: Icon(PhosphorIconsRegular.plusCircle, size: 24, color: c.accentText),
             ),
-          IconButton(
-            tooltip: 'Settings',
-            onPressed: onSettings,
-            icon: Badge(
-              isLabelVisible: controller.availableUpdate?.hasUpdate ?? false,
-              child: Icon(PhosphorIconsRegular.gearSix, size: 22, color: c.text2),
-            ),
-          ),
         ],
       ),
     );
@@ -265,7 +268,7 @@ class _SessionSwitcherState extends State<SessionSwitcher> {
                           value: _urgentOnly,
                           items: [
                             (false, 'All', snap.panes.length),
-                            (true, 'Needs you', snap.urgentInboxCount),
+                            (true, 'Needs you', snap.urgentSessionCount),
                           ],
                           onChanged: (value) => setState(() => _urgentOnly = value),
                         ),

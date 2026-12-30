@@ -19,12 +19,12 @@ class NotificationPreviewScreen extends StatelessWidget {
     final mm = now.minute.toString().padLeft(2, '0');
     Widget previewAction(String label) => TextButton(
       onPressed: () => controller.showToast('Preview only — no session was changed.'),
-      style: TextButton.styleFrom(foregroundColor: const Color(0xFF8BB2FF)),
+      style: TextButton.styleFrom(foregroundColor: SlateColors.dark.accentText),
       child: Text(label),
     );
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0B0B0E),
+      backgroundColor: SlateColors.dark.chrome,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(14, 10, 14, 18),
@@ -69,7 +69,7 @@ class NotificationPreviewScreen extends StatelessWidget {
                     fontFamily: 'Inter',
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
-                    color: Color(0xFF71717A),
+                    color: Color(0xFF97979F),
                   ),
                 ),
               ),
@@ -102,7 +102,7 @@ class NotificationPreviewScreen extends StatelessWidget {
                     fontFamily: 'Inter',
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
-                    color: Color(0xFF71717A),
+                    color: Color(0xFF97979F),
                   ),
                 ),
               ),
@@ -182,10 +182,10 @@ class _AndroidNotifCard extends StatelessWidget {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 14, vertical: quiet ? 10 : 13),
       decoration: BoxDecoration(
-        color: quiet ? const Color(0xFF141417) : const Color(0xFF18181C),
+        color: quiet ? SlateColors.dark.window : SlateColors.dark.raised,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: urgent ? const Color(0x52F2B14B) : Colors.white.withValues(alpha: 0.08),
+          color: urgent ? SlateColors.dark.input.withValues(alpha: .32) : SlateColors.dark.line,
         ),
       ),
       child: Column(

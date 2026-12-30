@@ -1,7 +1,7 @@
 name: ternarycode_mobile
 description: "TernaryCode Mobile Companion for Android"
 publish_to: 'none'
-version: 0.5.0+500
+version: 0.6.0+600
 
 environment:
   sdk: ^3.11.4
@@ -21,6 +21,11 @@ dependencies:
   path_provider: ^2.1.5
   url_launcher: ^6.3.1
   package_info_plus: ^8.3.0
+  flutter_markdown_plus: ^1.2.0
+  file_picker: ^11.0.3
+  intl: ^0.20.3
+  highlight: ^0.7.0
+  markdown: ^7.4.0
 
 dev_dependencies:
   flutter_test:

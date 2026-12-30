@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/slate_tokens.dart';
+import '../theme/slate_theme.dart';
 
 /// Parsed terminal line with optional full-bleed background wash, subtle edge
 /// inset, responsive rule/table hints, and syntax-highlighted monospace spans
@@ -115,7 +116,7 @@ class AnsiTerminalParser {
   }) {
     final baseStyle = TextStyle(
       fontFamily: 'JetBrainsMono',
-      fontFamilyFallback: const ['Inter', 'sans-serif'],
+      fontFamilyFallback: SlateTypography.monoFallback,
       fontSize: fontSize,
       height: 1.52,
       letterSpacing: -0.1,

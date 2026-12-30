@@ -5,8 +5,18 @@ class SlateTypography {
   static const String sans = 'Inter';
   static const String mono = 'JetBrainsMono';
 
+  // Box drawing, blocks, and math symbols use the bundled mono face. Android
+  // supplies locale-specific CJK glyphs, joined scripts and color emoji.
+  static const fallback = [
+    mono, 'Noto Color Emoji', 'Noto Sans Symbols 2', 'Noto Sans Symbols',
+    'Noto Naskh Arabic', 'Noto Sans Hebrew', 'Noto Sans Devanagari',
+    'sans-serif', 'Noto Sans CJK SC', 'Noto Sans CJK JP', 'Noto Sans CJK KR',
+  ];
+  static const monoFallback = [sans, ...fallback];
+
   static TextStyle title(SlateColors c, {double size = 22}) => TextStyle(
         fontFamily: sans,
+        fontFamilyFallback: fallback,
         fontSize: size,
         height: 1.25,
         fontWeight: FontWeight.w600,
@@ -16,6 +26,7 @@ class SlateTypography {
 
   static TextStyle section(SlateColors c) => TextStyle(
         fontFamily: mono,
+        fontFamilyFallback: monoFallback,
         fontSize: 11,
         height: 14 / 11,
         fontWeight: FontWeight.w500,
@@ -26,6 +37,7 @@ class SlateTypography {
   static TextStyle body(SlateColors c, {FontWeight weight = FontWeight.w400}) =>
       TextStyle(
         fontFamily: sans,
+        fontFamilyFallback: fallback,
         fontSize: 13,
         height: 18 / 13,
         fontWeight: weight,
@@ -34,6 +46,7 @@ class SlateTypography {
 
   static TextStyle body2(SlateColors c) => TextStyle(
         fontFamily: sans,
+        fontFamilyFallback: fallback,
         fontSize: 12,
         height: 16 / 12,
         fontWeight: FontWeight.w400,
@@ -44,6 +57,7 @@ class SlateTypography {
           {double size = 11, Color? color, FontWeight weight = FontWeight.w400}) =>
       TextStyle(
         fontFamily: mono,
+        fontFamilyFallback: monoFallback,
         fontSize: size,
         height: 1.32,
         fontWeight: weight,
@@ -61,12 +75,22 @@ class SlateTheme {
       brightness: brightness,
       primary: c.accent,
       onPrimary: c.onAccent,
-      secondary: c.accentText,
+      primaryContainer: Color.alphaBlend(c.accentTint, c.window),
+      onPrimaryContainer: c.accentText,
+      secondary: c.accent,
       onSecondary: c.onAccent,
+      secondaryContainer: Color.alphaBlend(c.selected, c.window),
+      onSecondaryContainer: c.text,
       error: c.failed,
       onError: c.onAccent,
       surface: c.window,
       onSurface: c.text,
+      onSurfaceVariant: c.text2,
+      surfaceContainerLowest: c.inset,
+      surfaceContainerLow: c.sheet,
+      surfaceContainer: c.raised,
+      surfaceContainerHigh: c.menu,
+      surfaceTint: Colors.transparent,
       outline: c.line,
       outlineVariant: c.lineSubtle,
       surfaceContainerHighest: c.raised,
@@ -80,10 +104,19 @@ class SlateTheme {
       canvasColor: c.window,
       cardColor: c.raised,
       dividerColor: c.lineSubtle,
-      splashFactory: InkSparkle.splashFactory,
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(foregroundColor: c.accentText),
+      ),
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: c.accentText,
+        selectionColor: c.accent.withValues(alpha: 0.28),
+        selectionHandleColor: c.accentText,
+      ),
+      splashFactory: InkRipple.splashFactory,
       splashColor: c.hover,
       highlightColor: c.active,
       fontFamily: SlateTypography.sans,
+      fontFamilyFallback: SlateTypography.fallback,
       extensions: [c],
       appBarTheme: AppBarTheme(
         backgroundColor: c.window,

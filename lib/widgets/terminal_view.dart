@@ -2,13 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
-import '../models/companion_models.dart';
+import '../models/companion_models.dart' show PaneHistory;
 import '../services/ansi_parser.dart';
 import '../services/interactive_prompt_parser.dart';
-import '../theme/agent_icons.dart';
 import '../theme/slate_theme.dart';
 import '../theme/slate_tokens.dart';
-import 'slate_widgets.dart';
 
 /// Polished mobile raw terminal canvas:
 /// - Crisp JetBrainsMono rendering with rich ANSI & plain-text semantic coloring
@@ -638,119 +636,6 @@ class _TerminalOutputViewState extends State<TerminalOutputView> {
             ),
           ),
       ],
-    );
-  }
-}
-
-/// Framed Slate terminal sheet with semantic attention ring & crisp pane header
-/// (used in Inbox Detail preview).
-class TerminalSheet extends StatelessWidget {
-  const TerminalSheet({
-    super.key,
-    required this.pane,
-    required this.fontSize,
-    required this.wrap,
-    this.onExpand,
-    this.showHeader = true,
-  });
-
-  final CompanionPane pane;
-  final double fontSize;
-  final bool wrap;
-  final VoidCallback? onExpand;
-  final bool showHeader;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.slate;
-    final isWaiting = pane.effectiveStatus == 'needs_input';
-    final isLimited = pane.rateLimit != null;
-
-    final borderColor = isWaiting
-        ? c.input.withValues(alpha: 0.58)
-        : isLimited
-            ? c.limited.withValues(alpha: 0.58)
-            : c.line;
-
-    final whereParts = <String>[
-      if (pane.profile != null && pane.profile!.isNotEmpty)
-        pane.profile!
-      else
-        pane.label,
-      if (pane.branch != null && pane.branch!.isNotEmpty) pane.branch!,
-    ];
-
-    return Container(
-      decoration: BoxDecoration(
-        color: c.inset,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: borderColor, width: 1),
-        boxShadow: isWaiting
-            ? [
-                BoxShadow(
-                  color: c.input.withValues(alpha: 0.14),
-                  blurRadius: 0,
-                  spreadRadius: 1,
-                ),
-              ]
-            : null,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (showHeader)
-            Container(
-              height: 38,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              decoration: BoxDecoration(
-                color: c.sheet,
-                border: Border(bottom: BorderSide(color: c.lineSubtle)),
-              ),
-              child: Row(
-                children: [
-                  AgentTile(agent: pane.agentKey),
-                  const SizedBox(width: 7),
-                  StatusPill(
-                    status: pane.effectiveStatus,
-                    label: pane.effectiveStatusLabel,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      whereParts.join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.right,
-                      style: SlateTypography.data(c),
-                    ),
-                  ),
-                  if (onExpand != null) ...[
-                    const SizedBox(width: 7),
-                    SlateIconButton(
-                      icon: PhosphorIconsRegular.arrowsOutSimple,
-                      tooltip: 'Fullscreen terminal',
-                      small: true,
-                      onPressed: onExpand,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          Expanded(
-            child: TerminalOutputView(
-              paneId: pane.id,
-              agentLabel: pane.label,
-              isRunning: pane.effectiveStatus == 'running',
-              runningMessage: pane.message,
-              output: pane.output,
-              fontSize: fontSize,
-              wrap: wrap,
-              showLatestPill: false,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

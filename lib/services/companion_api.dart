@@ -769,7 +769,23 @@ class CompanionApi {
     return null;
   }
 
-  Future<void> _postJson(
+  Future<Map<String,dynamic>> workspaceRequest({
+    required String baseUrl, required String token, required String endpoint, required Map<String,dynamic> body,
+  }) async {
+    if (!const {'chat/history','draft','download','upload','project/worktree','project/history'}.contains(endpoint)
+        && !RegExp(r'^pane/[0-9]+/input$').hasMatch(endpoint)) {
+      throw const CompanionApiException('Unknown operation.');
+    }
+    if (utf8.encode(jsonEncode(body)).length > 64512) {
+      throw const CompanionApiException('Message too large. Shorten it before sending.');
+    }
+    final data = await _postJson('${_cleanBase(baseUrl)}/api/$endpoint', token, body);
+    final result = _decodeJsonMap(data,'No confirmation received. Check the session before retrying.');
+    if (result['error'] is String) throw CompanionApiException(result['error'] as String);
+    return result;
+  }
+
+  Future<String> _postJson(
     String url,
     String token,
     Map<String, dynamic> body,
@@ -782,7 +798,7 @@ class CompanionApi {
             headers: _authHeaders(token),
             body: jsonEncode(body),
           )
-          .timeout(_timeout);
+          .timeout(url.endsWith('/api/project/history') ? const Duration(seconds: 22) : _timeout);
     } on TimeoutException {
       throw const CompanionApiException('Request timed out', isNetwork: true);
     } catch (e) {
@@ -801,6 +817,7 @@ class CompanionApi {
         statusCode: resp.statusCode,
       );
     }
+    return utf8.decode(resp.bodyBytes);
   }
 
   Map<String, dynamic> _decodeJsonMap(String body, String errorMessage) {

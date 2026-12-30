@@ -754,6 +754,39 @@ Enter to confirm · Esc to cancel
     ctrl.dispose();
   });
 
+  test('native chats stay bound to the original thread, pane and paired host', () async {
+    final ctrl = AppController(api: CompanionApi(), storage: InMemoryStorageService(),
+        notifications: NoopNotificationService());
+    addTearDown(ctrl.dispose);
+    await ctrl.init();
+    expect(await ctrl.pairHost(rawUrl: baseUrl, code: expectedPairCode, deviceName: 'Pixel'), isNull);
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    final base = (currentSnapshot['panes'] as List).first as Map<String, dynamic>;
+    Future<void> emitChat(String thread, {bool locked = false}) async {
+      pushSse({...currentSnapshot, 'panes': [
+        {...base, 'read_only': locked, 'chat': {'thread': thread, 'items': [],
+          'draft': locked ? null : {'text': '', 'version': 5}}}
+      ]});
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+    }
+    await emitChat('first');
+    final epoch = ctrl.hostEpoch;
+    final pane = ctrl.snapshot.panes.first;
+    expect(pane.chat?['thread'], 'first');
+    final body = {'pane': pane.id, 'operation': 'send', 'version': 5, 'text': 'مرحبا 世界 👋', 'files': []};
+    await ctrl.workspaceRequest(epoch, pane, 'draft', body);
+    expect(receivedActions.single['path'], '/api/draft');
+    expect(receivedActions.single['body'], body);
+    final rejected = throwsA(isA<CompanionApiException>());
+    await expectLater(ctrl.workspaceRequest(epoch, pane, 'draft', {...body, 'pane': 99}), rejected);
+    await expectLater(ctrl.workspaceRequest(epoch+1, pane, 'draft', body), rejected);
+    await emitChat('first', locked: true);
+    await expectLater(ctrl.workspaceRequest(epoch, pane, 'draft', body), rejected);
+    await emitChat('next');
+    await expectLater(ctrl.workspaceRequest(epoch, pane, 'draft', body), rejected);
+    expect(receivedActions, hasLength(1));
+  });
+
   test('agent questions from the desktop: one notification each, answer payloads, stale answers', () async {
     final notifications = _PhoneAlerts();
     final ctrl = AppController(
@@ -897,7 +930,7 @@ Enter to confirm · Esc to cancel
     await Future<void>.delayed(const Duration(milliseconds: 150));
     expect(ctrl.selectedPane!.effectiveStatusLabel, 'Ready');
     expect(ctrl.snapshot.waitingCount, 0);
-    expect(ctrl.snapshot.urgentInboxCount, 0);
+    expect(ctrl.snapshot.urgentSessionCount, 0);
     expect(asked(), alertsBeforeIdle, reason: 'no second approval after the composer returned');
     await ctrl.sendQuickAction(1, 'approve');
     await ctrl.sendQuickAction(1, 'reject');

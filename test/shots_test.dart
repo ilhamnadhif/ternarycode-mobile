@@ -153,7 +153,7 @@ void main() {
       await ctrl.updateSettings(ctrl.settings.copyWith(themeMode: mode));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      for (final entry in ['Live', 'Inbox', 'Projects', 'Accounts'].indexed) {
+      for (final entry in ['Live', 'Projects', 'Settings'].indexed) {
         ctrl.setTab(entry.$1);
         await tester.pump();
         await shot('${mode.name}-${entry.$2}');

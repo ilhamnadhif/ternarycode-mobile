@@ -68,7 +68,7 @@ class CompanionSnapshot {
       .where((p) => p.effectiveStatus == 'needs_input' || p.rateLimit != null)
       .length;
 
-  int get urgentInboxCount => panes.where((p) => p.isUrgent).length;
+  int get urgentSessionCount => panes.where((p) => p.isUrgent).length;
 
   int get runningCount =>
       panes.where((p) => p.effectiveStatus == 'running').length;
@@ -248,6 +248,9 @@ class CompanionPane {
     this.agent,
     this.prompt,
     this.activity,
+    this.chat,
+    this.readOnly = false,
+    this.parentPane,
   });
 
   final int id;
@@ -276,6 +279,9 @@ class CompanionPane {
 
   /// What it is doing (working, mode, model).
   final AgentActivity? activity;
+  final Map<String, dynamic>? chat;
+  final bool readOnly;
+  final int? parentPane;
 
   factory CompanionPane.fromJson(Map<String, dynamic> json) {
     return CompanionPane(
@@ -303,6 +309,9 @@ class CompanionPane {
       prompt: json['prompt'] is Map<String, dynamic>
           ? AgentPrompt.fromJson(json['prompt'] as Map<String, dynamic>)
           : null,
+      chat: json['chat'] is Map<String,dynamic> ? json['chat'] as Map<String,dynamic> : null,
+      readOnly: json['read_only'] == true,
+      parentPane: (json['parent_pane'] as num?)?.toInt(),
       activity: json['activity'] is Map<String, dynamic>
           ? AgentActivity.fromJson(json['activity'] as Map<String, dynamic>)
           : null,
@@ -343,6 +352,9 @@ class CompanionPane {
       agent: agent,
       prompt: clearPrompt ? null : (prompt ?? this.prompt),
       activity: activity ?? this.activity,
+      chat: chat,
+      readOnly: readOnly,
+      parentPane: parentPane,
     );
   }
 

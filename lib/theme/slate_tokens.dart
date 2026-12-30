@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 
-/// Slate surfaces and status colours, with extra contrast for phone displays.
+/// Desktop default palette (src/ui/style.rs and tc-term/src/scheme.rs).
+/// Small phone labels use a higher-contrast midpoint between muted and faint.
+/// The canvas, chrome, user bubble and composer match the opaque desktop fills.
 @immutable
 class SlateColors extends ThemeExtension<SlateColors> {
   const SlateColors({
     required this.isDark,
     required this.window,
+    required this.chrome,
+    required this.userBubble,
+    required this.composer,
     required this.sheet,
     required this.raised,
     required this.overlay,
@@ -53,24 +58,15 @@ class SlateColors extends ThemeExtension<SlateColors> {
     required this.termMag,
     required this.termCyan,
     required this.claude,
-    required this.hBlue,
-    required this.hBlueTint,
-    required this.hViolet,
-    required this.hVioletTint,
-    required this.hGreen,
-    required this.hGreenTint,
-    required this.hAmber,
-    required this.hAmberTint,
-    required this.hRose,
-    required this.hRoseTint,
-    required this.hCyan,
-    required this.hCyanTint,
   });
 
   final bool isDark;
 
   // Surfaces
   final Color window;
+  final Color chrome;
+  final Color userBubble;
+  final Color composer;
   final Color sheet;
   final Color raised;
   final Color overlay;
@@ -133,176 +129,115 @@ class SlateColors extends ThemeExtension<SlateColors> {
   final Color termCyan;
   final Color claude;
 
-  // Project avatar hues
-  final Color hBlue;
-  final Color hBlueTint;
-  final Color hViolet;
-  final Color hVioletTint;
-  final Color hGreen;
-  final Color hGreenTint;
-  final Color hAmber;
-  final Color hAmberTint;
-  final Color hRose;
-  final Color hRoseTint;
-  final Color hCyan;
-  final Color hCyanTint;
-
   static const SlateColors dark = SlateColors(
     isDark: true,
-    window: Color(0xFF0D1016),
-    sheet: Color(0xFF121720),
-    raised: Color(0xFF191F2A),
-    overlay: Color(0xFF141922),
-    menu: Color(0xFF232D3C),
-    inset: Color(0xFF090D13),
+    window: Color(0xFF151517),
+    chrome: Color(0xFF0D0D0F),
+    userBubble: Color(0xFF262930),
+    composer: Color(0xFF1B1C20),
+    sheet: Color(0xFF19191C),
+    raised: Color(0xFF1D1D20),
+    overlay: Color(0xFF19191C),
+    menu: Color(0xFF232327),
+    inset: Color(0xFF101012),
     scrim: Color(0x9E000000),
-    hover: Color(0x0DFFFFFF),
+    hover: Color(0x0BFFFFFF),
     active: Color(0x14FFFFFF),
-    selected: Color(0x12FFFFFF),
-    lineSubtle: Color(0x0FFFFFFF),
-    line: Color(0x1AFFFFFF),
-    lineStrong: Color(0x2EFFFFFF),
-    text: Color(0xFFF1F5FC),
-    text2: Color(0xFFBBC5D5),
-    text3: Color(0xFF939FB3),
-    text4: Color(0xFF778397),
+    selected: Color(0x13FFFFFF),
+    lineSubtle: Color(0x14FFFFFF),
+    line: Color(0x14FFFFFF),
+    lineStrong: Color(0x24FFFFFF),
+    text: Color(0xFFEDEDF0),
+    text2: Color(0xFFA1A1AA),
+    text3: Color(0xFF97979F),
+    text4: Color(0xFF75757E),
     accent: Color(0xFF2E6BE6),
-    accentHover: Color(0xFF3A76F0),
-    accentText: Color(0xFF8BB2FF),
-    accentTint: Color(0x242E6BE6),
+    accentHover: Color(0xFF3A78F0),
+    accentText: Color(0xFF85AFFF),
+    accentTint: Color(0x292E6BE6),
     onAccent: Color(0xFFFFFFFF),
-    focusGlow: Color(0x472E6BE6),
+    focusGlow: Color(0x7385AFFF),
     running: Color(0xFF6AA5FF),
-    input: Color(0xFFF2B14B),
+    input: Color(0xFFF0AD42),
     done: Color(0xFF4DC48C),
-    failed: Color(0xFFF06A64),
-    idle: Color(0xFF9CA8BC),
-    limited: Color(0xFFF29441),
-    cooldown: Color(0xFF5DB6DC),
-    runningTint: Color(0x246AA5FF),
-    inputTint: Color(0x26F2B14B),
-    doneTint: Color(0x244DC48C),
-    failedTint: Color(0x26F06A64),
-    limitedTint: Color(0x26F29441),
-    cooldownTint: Color(0x245DB6DC),
-    idleTint: Color(0x0FFFFFFF),
-    diffAdd: Color(0x214DC48C),
-    diffDel: Color(0x24F06A64),
-    termFg: Color(0xFFD6D6DC),
-    termDim: Color(0xFF919EB4),
-    termBlue: Color(0xFF7CB2FF),
-    termGreen: Color(0xFF5DD196),
-    termYellow: Color(0xFFF2C15A),
-    termRed: Color(0xFFF0716A),
-    termMag: Color(0xFFC09CFF),
-    termCyan: Color(0xFF68D2E8),
+    failed: Color(0xFFF06560),
+    idle: Color(0xFFA1A1AA),
+    limited: Color(0xFFF0894A),
+    cooldown: Color(0xFF62CCD8),
+    runningTint: Color(0x196AA5FF),
+    inputTint: Color(0x19F0AD42),
+    doneTint: Color(0x194DC48C),
+    failedTint: Color(0x19F06560),
+    limitedTint: Color(0x19F0894A),
+    cooldownTint: Color(0x1962CCD8),
+    idleTint: Color(0x0BFFFFFF),
+    diffAdd: Color(0x1C4DC48C),
+    diffDel: Color(0x1CF06560),
+    termFg: Color(0xFFDCDEE4),
+    termDim: Color(0xFF97979F),
+    termBlue: Color(0xFF7AA7FF),
+    termGreen: Color(0xFF7FD19A),
+    termYellow: Color(0xFFEBC06A),
+    termRed: Color(0xFFF07470),
+    termMag: Color(0xFFC49BFF),
+    termCyan: Color(0xFF62CCD8),
     claude: Color(0xFFD97757),
-    hBlue: Color(0xFF7AAEFF),
-    hBlueTint: Color(0x247AAEFF),
-    hViolet: Color(0xFFB392FF),
-    hVioletTint: Color(0x24B392FF),
-    hGreen: Color(0xFF6FD3A0),
-    hGreenTint: Color(0x246FD3A0),
-    hAmber: Color(0xFFEFC15E),
-    hAmberTint: Color(0x24EFC15E),
-    hRose: Color(0xFFF58BA6),
-    hRoseTint: Color(0x24F58BA6),
-    hCyan: Color(0xFF63CFE3),
-    hCyanTint: Color(0x2463CFE3),
   );
 
   static const SlateColors light = SlateColors(
     isDark: false,
-    window: Color(0xFFF0F3F8),
-    sheet: Color(0xFFFAFBFE),
-    raised: Color(0xFFFFFFFF),
-    overlay: Color(0xFFFFFFFF),
-    menu: Color(0xFFFFFFFF),
-    inset: Color(0xFFE8EDF5),
+    window: Color(0xFFF3F2ED),
+    chrome: Color(0xFFE5E4DF),
+    userBubble: Color(0xFFE9E8E2),
+    composer: Color(0xFFFAF9F5),
+    sheet: Color(0xFFF8F7F2),
+    raised: Color(0xFFFAF9F5),
+    overlay: Color(0xFFF8F7F2),
+    menu: Color(0xFFFAF9F5),
+    inset: Color(0xFFE9E8E2),
     scrim: Color(0x57000000),
-    hover: Color(0x0A000000),
-    active: Color(0x12000000),
-    selected: Color(0x0D000000),
-    lineSubtle: Color(0x0F000000),
-    line: Color(0x1A000000),
-    lineStrong: Color(0x2B000000),
-    text: Color(0xFF17171A),
-    text2: Color(0xFF565660),
-    text3: Color(0xFF59677D),
-    text4: Color(0xFFABABB3),
-    accent: Color(0xFF1F5FBF),
-    accentHover: Color(0xFF1A52A8),
-    accentText: Color(0xFF1A56B3),
-    accentTint: Color(0x1A1F5FBF),
-    onAccent: Color(0xFFFFFFFF),
-    focusGlow: Color(0x381F5FBF),
-    running: Color(0xFF2563C9),
-    input: Color(0xFF8B5100),
-    done: Color(0xFF086841),
-    failed: Color(0xFFC7352D),
-    idle: Color(0xFF58677A),
-    limited: Color(0xFFA44105),
-    cooldown: Color(0xFF2D6C9E),
-    runningTint: Color(0x142563C9),
-    inputTint: Color(0x17B26A00),
-    doneTint: Color(0x1415804E),
-    failedTint: Color(0x14C7352D),
-    limitedTint: Color(0x17C2560A),
-    cooldownTint: Color(0x172D6C9E),
-    idleTint: Color(0x0D000000),
-    diffAdd: Color(0x1415804E),
-    diffDel: Color(0x14C7352D),
-    termFg: Color(0xFF2A2A30),
-    termDim: Color(0xFF59677D),
-    termBlue: Color(0xFF1F5FBF),
-    termGreen: Color(0xFF1C7A4A),
-    termYellow: Color(0xFF946200),
-    termRed: Color(0xFFC0392B),
-    termMag: Color(0xFF7C3AED),
-    termCyan: Color(0xFF0E7490),
+    hover: Color(0x0D1F2024),
+    active: Color(0x161F2024),
+    selected: Color(0x121F2024),
+    lineSubtle: Color(0x161F2024),
+    line: Color(0x1A1F2024),
+    lineStrong: Color(0x2C1F2024),
+    text: Color(0xFF1F2024),
+    text2: Color(0xFF50525C),
+    text3: Color(0xFF5E606A),
+    text4: Color(0xFF71737E),
+    accent: Color(0xFF1D5CBD),
+    accentHover: Color(0xFF184FA6),
+    accentText: Color(0xFF184FA8),
+    accentTint: Color(0x1E1D5CBD),
+    onAccent: Color(0xFFFAF9F5),
+    focusGlow: Color(0x73184FA8),
+    running: Color(0xFF1D5CBD),
+    input: Color(0xFF915305),
+    done: Color(0xFF156F43),
+    failed: Color(0xFFB82925),
+    idle: Color(0xFF50525C),
+    limited: Color(0xFFA34506),
+    cooldown: Color(0xFF0D6D80),
+    runningTint: Color(0x121D5CBD),
+    inputTint: Color(0x12915305),
+    doneTint: Color(0x12156F43),
+    failedTint: Color(0x12B82925),
+    limitedTint: Color(0x12A34506),
+    cooldownTint: Color(0x120D6D80),
+    idleTint: Color(0x0D1F2024),
+    diffAdd: Color(0x14156F43),
+    diffDel: Color(0x14B82925),
+    termFg: Color(0xFF1F2024),
+    termDim: Color(0xFF50525C),
+    termBlue: Color(0xFF1D58B8),
+    termGreen: Color(0xFF156F43),
+    termYellow: Color(0xFF8C5105),
+    termRed: Color(0xFFB82925),
+    termMag: Color(0xFF6D3AC4),
+    termCyan: Color(0xFF0D6D80),
     claude: Color(0xFFC65D3B),
-    hBlue: Color(0xFF1F5FBF),
-    hBlueTint: Color(0x1A1F5FBF),
-    hViolet: Color(0xFF6D3FD6),
-    hVioletTint: Color(0x1A6D3FD6),
-    hGreen: Color(0xFF16794B),
-    hGreenTint: Color(0x1A16794B),
-    hAmber: Color(0xFF9A6400),
-    hAmberTint: Color(0x1A9A6400),
-    hRose: Color(0xFFC02B5A),
-    hRoseTint: Color(0x1AC02B5A),
-    hCyan: Color(0xFF0E7490),
-    hCyanTint: Color(0x1A0E7490),
   );
-
-  (Color fg, Color bg) projectHue(String name) {
-    final lower = name.toLowerCase();
-    if (lower.contains('store') || lower.contains('web') || lower.contains('front')) {
-      return (hBlue, hBlueTint);
-    }
-    if (lower.contains('ternary') || lower.contains('core')) {
-      return (hViolet, hVioletTint);
-    }
-    if (lower.contains('api') || lower.contains('server') || lower.contains('backend')) {
-      return (hGreen, hGreenTint);
-    }
-    if (lower.contains('doc') || lower.contains('site')) {
-      return (hAmber, hAmberTint);
-    }
-    if (lower.contains('mobile') || lower.contains('app') || lower.contains('ios')) {
-      return (hRose, hRoseTint);
-    }
-    final palette = <(Color, Color)>[
-      (hBlue, hBlueTint),
-      (hViolet, hVioletTint),
-      (hGreen, hGreenTint),
-      (hAmber, hAmberTint),
-      (hRose, hRoseTint),
-      (hCyan, hCyanTint),
-    ];
-    final hash = name.codeUnits.fold<int>(0, (acc, c) => (acc * 31 + c) & 0x7fffffff);
-    return palette[hash % palette.length];
-  }
 
   (Color fg, Color tint) statusTone(String status) {
     switch (status) {

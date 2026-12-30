@@ -222,6 +222,7 @@ class SlateRow extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.monoSubtitle,
+    this.subtitleLines = 1,
     this.trailing,
     this.onTap,
     this.showTopDivider = false,
@@ -233,6 +234,7 @@ class SlateRow extends StatelessWidget {
   final Widget title;
   final String? subtitle;
   final String? monoSubtitle;
+  final int subtitleLines;
   final Widget? trailing;
   final VoidCallback? onTap;
   final bool showTopDivider;
@@ -262,7 +264,7 @@ class SlateRow extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     subtitle!,
-                    maxLines: 1,
+                    maxLines: subtitleLines,
                     overflow: TextOverflow.ellipsis,
                     style: SlateTypography.body2(c),
                   ),
@@ -271,7 +273,7 @@ class SlateRow extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     monoSubtitle!,
-                    maxLines: 1,
+                    maxLines: subtitleLines,
                     overflow: TextOverflow.ellipsis,
                     style: SlateTypography.data(c),
                   ),
@@ -300,7 +302,7 @@ class SlateRow extends StatelessWidget {
   }
 }
 
-/// Top screen header with bold Slate title, live host switcher pill, and Settings gear.
+/// Top screen header with title and live host switcher.
 class SlateTopHeader extends StatelessWidget {
   const SlateTopHeader({
     super.key,
@@ -308,18 +310,14 @@ class SlateTopHeader extends StatelessWidget {
     required this.hostName,
     required this.hostOnline,
     this.hostReconnecting = false,
-    this.hasUpdateBadge = false,
     required this.onTapHost,
-    required this.onTapSettings,
   });
 
   final String title;
   final String hostName;
   final bool hostOnline;
   final bool hostReconnecting;
-  final bool hasUpdateBadge;
   final VoidCallback onTapHost;
-  final VoidCallback onTapSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -386,33 +384,6 @@ class SlateTopHeader extends StatelessWidget {
                 ),
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              SlateIconButton(
-                icon: PhosphorIconsRegular.gearSix,
-                tooltip: 'Settings',
-                onPressed: onTapSettings,
-              ),
-              if (hasUpdateBadge)
-                Positioned(
-                  top: 3,
-                  right: 3,
-                  child: IgnorePointer(
-                    child: Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        color: c.accent,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: c.window, width: 1.2),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
           ),
         ],
       ),
@@ -574,7 +545,7 @@ class SlateTag extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.slate;
     return Container(
-      height: 19,
+      constraints: const BoxConstraints(minHeight: 19),
       padding: const EdgeInsets.symmetric(horizontal: 6),
       decoration: BoxDecoration(color: bg ?? c.accentTint, borderRadius: BorderRadius.circular(5)),
       alignment: Alignment.center,
@@ -674,7 +645,7 @@ class SlateSegmented<T> extends StatelessWidget {
                     constraints: const BoxConstraints(minHeight: 48),
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     decoration: BoxDecoration(
-                      color: value == item.$1 ? c.accentTint : Colors.transparent,
+                      color: value == item.$1 ? c.raised : Colors.transparent,
                       borderRadius: BorderRadius.circular(10),
                       border: value == item.$1 ? Border.all(color: c.lineSubtle) : null,
                     ),
@@ -691,7 +662,7 @@ class SlateSegmented<T> extends StatelessWidget {
                               fontFamily: 'Inter',
                               fontSize: 12,
                               fontWeight: FontWeight.w500,
-                              color: value == item.$1 ? c.accentText : c.text3,
+                              color: value == item.$1 ? c.text : c.text2,
                             ),
                           ),
                         ),
@@ -776,72 +747,99 @@ class SlateQuotaMeter extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.slate;
     final pct = usedPct?.clamp(0.0, 100.0);
-    final barColor = pct == null
-        ? c.accent
-        : pct >= 90
-        ? c.limited
-        : pct >= 70
-        ? c.input
-        : c.accent;
+    final tone = switch (pct ?? 0.0) {
+      >= 90 => c.limited,
+      >= 70 => c.input,
+      _ => c.accent,
+    };
+    final hasReset = resetLabel?.isNotEmpty == true;
+    final dataStyle = SlateTypography.data(c);
+    final number = pct == null ? null : '${pct.round()}%';
 
-    if (pct == null) {
-      // Local-telemetry-only window (e.g. Antigravity CLI): clean label + tokens without a fake 0% bar.
-      return Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        spacing: 8,
-        children: [
-          Text(label, style: SlateTypography.data(c)),
-          Text(tokensLabel, style: SlateTypography.data(c, color: c.text2)),
-        ],
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          runSpacing: 3,
-          children: [
-            Text(label, style: SlateTypography.data(c)),
-            Text(
-              '${pct.round()}% · $tokensLabel',
-              style: SlateTypography.data(
-                c,
-                color: pct >= 70 ? barColor : c.text2,
-                weight: pct >= 70 ? FontWeight.w500 : FontWeight.w400,
-              ),
+    // The percentage ends at the right edge of every track. Keep that edge
+    // fixed even when a provider omits reset times or reports tokens only.
+    return Semantics(
+      label: label,
+      value: [
+        if (number != null) '$number used',
+        '$tokensLabel tokens',
+        if (hasReset) 'Resets in $resetLabel',
+      ].join(', '),
+      excludeSemantics: true,
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final em = MediaQuery.textScalerOf(context).scale(11);
+          final compact = bounds.maxWidth < em * 29;
+          final heading = Text(label, style: dataStyle.copyWith(color: c.text2));
+          final percentage = Text(
+            number ?? '—',
+            textAlign: TextAlign.end,
+            style: SlateTypography.data(
+              c,
+              size: 12,
+              weight: FontWeight.w600,
+              color: pct == null ? c.text3 : pct >= 70 ? tone : c.text,
             ),
-            if (resetLabel != null && resetLabel!.isNotEmpty) ...[
+          );
+          final tokens = Text(
+            bounds.maxWidth < em * 15 ? tokensLabel : '$tokensLabel tokens',
+            style: dataStyle,
+            textAlign: compact ? TextAlign.start : TextAlign.end,
+          );
+          final reset = hasReset
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Icon(PhosphorIconsRegular.clockCounterClockwise, size: em, color: c.text3),
+                    const SizedBox(width: 4),
+                    Flexible(child: Text(resetLabel!, style: dataStyle)),
+                  ],
+                )
+              : const SizedBox.shrink();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               Row(
-                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(PhosphorIconsRegular.clockCounterClockwise, size: 11, color: c.text3),
-                  const SizedBox(width: 3),
-                  Flexible(child: Text(resetLabel!, style: SlateTypography.data(c))),
+                  Expanded(child: heading),
+                  if (!compact) ...[
+                    Expanded(child: tokens),
+                    Expanded(child: reset),
+                  ],
+                  SizedBox(width: em * 4.6, child: percentage),
                 ],
               ),
+              if (pct != null) ...[
+                const SizedBox(height: 5),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(2),
+                  child: LinearProgressIndicator(
+                    value: pct / 100,
+                    minHeight: 4,
+                    color: tone,
+                    backgroundColor: c.active,
+                    stopIndicatorRadius: 0,
+                    trackGap: 0,
+                  ),
+                ),
+              ],
+              if (compact) ...[
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Expanded(flex: 6, child: tokens),
+                    if (hasReset) ...[
+                      const SizedBox(width: 8),
+                      Expanded(flex: 5, child: reset),
+                    ],
+                  ],
+                ),
+              ],
             ],
-          ],
-        ),
-        const SizedBox(height: 5),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(3),
-          child: Container(
-            height: 7,
-            color: c.active,
-            alignment: Alignment.centerLeft,
-            child: FractionallySizedBox(
-              widthFactor: pct / 100.0,
-              child: Container(
-                decoration: BoxDecoration(color: barColor, borderRadius: BorderRadius.circular(3)),
-              ),
-            ),
-          ),
-        ),
-      ],
+          );
+        },
+      ),
     );
   }
 }

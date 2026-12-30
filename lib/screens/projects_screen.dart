@@ -22,12 +22,10 @@ class ProjectsScreen extends StatefulWidget {
     super.key,
     required this.controller,
     required this.onOpenHosts,
-    required this.onOpenSettings,
   });
 
   final AppController controller;
   final VoidCallback onOpenHosts;
-  final VoidCallback onOpenSettings;
 
   @override
   State<ProjectsScreen> createState() => _ProjectsScreenState();
@@ -389,9 +387,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
             hostOnline: ctrl.phase == ConnectionPhase.connected,
             hostReconnecting: ctrl.phase == ConnectionPhase.connecting ||
                 ctrl.phase == ConnectionPhase.reconnecting,
-            hasUpdateBadge: ctrl.availableUpdate?.hasUpdate ?? false,
             onTapHost: widget.onOpenHosts,
-            onTapSettings: widget.onOpenSettings,
           ),
           const SizedBox(height: 12),
           SlateTextField(
@@ -1019,7 +1015,9 @@ class _LiveAgentLeafRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 2),
-                Tooltip(
+                if (pane.readOnly)
+                  const Icon(Icons.lock_outline, size: 16)
+                else Tooltip(
                   message: 'Close pane',
                   child: InkWell(
                     onTap: onClose,

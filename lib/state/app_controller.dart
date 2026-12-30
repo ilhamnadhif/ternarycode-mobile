@@ -15,13 +15,12 @@ import '../services/storage_service.dart';
 
 enum ConnectionPhase { disconnected, connecting, connected, reconnecting, revoked }
 
-enum InboxFilter { all, needsYou, finished }
 
 /// The desktop takes text and Enter in two separate requests.
 enum TerminalDelivery { sent, notSent, enterUnconfirmed }
 
 /// Central application state controller coordinating paired hosts, real-time SSE
-/// streaming, agent control actions, inbox triage, quotas, and settings.
+/// streaming, agent control actions, session navigation, quotas, and settings.
 class AppController extends ChangeNotifier {
   AppController({
     required CompanionApi api,
@@ -56,7 +55,7 @@ class AppController extends ChangeNotifier {
   ApkReleaseInfo? _availableUpdate;
   ApkReleaseInfo? get availableUpdate => _availableUpdate;
 
-  String _appVersion = '0.5.0';
+  String _appVersion = '0.6.0';
   String get appVersion => _appVersion;
 
   bool _bootstrapped = false;
@@ -111,8 +110,6 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  InboxFilter _inboxFilter = InboxFilter.all;
-  InboxFilter get inboxFilter => _inboxFilter;
 
   String _projectQuery = '';
   String get projectQuery => _projectQuery;
@@ -188,7 +185,9 @@ class AppController extends ChangeNotifier {
 
   // Auto-focus newly spawned/resumed pane when SSE delivers it
   int? _pendingSpawnProjectId;
-  bool _pendingSpawnIsShell = false;
+  String? _pendingAgent;
+  DateTime? _spawnDeadline;
+  bool get _pendingSpawnIsShell => _pendingAgent == 'shell';
   Set<int> _paneIdsBeforeSpawn = const {};
 
   // Pane IDs, queued writes, answers and notifications belong to one desktop.
@@ -203,11 +202,11 @@ class AppController extends ChangeNotifier {
     _notificationTarget = null;
     _fullscreenPaneId = null;
     _projectQuery = '';
-    _inboxFilter = InboxFilter.all;
     _activeEndpointUrl = null;
     _activeEndpointHostId = null;
     _pendingSpawnProjectId = null;
-    _pendingSpawnIsShell = false;
+    _pendingAgent = null;
+    _spawnDeadline = null;
     _paneIdsBeforeSpawn = const {};
     _locallyOpenedShellIds.clear();
     _notifiedSignatures.clear();
@@ -286,7 +285,7 @@ class AppController extends ChangeNotifier {
     }
     final pane = _reviewNotification(target);
     notifyListeners();
-    if (pane == null || action == NotificationAction.open) return;
+    if (pane == null || pane.readOnly || action == NotificationAction.open) return;
     if (action == NotificationAction.failover) {
       final profile = target.nextProfileId;
       if (profile != null &&
@@ -333,7 +332,7 @@ class AppController extends ChangeNotifier {
   }
 
   void setTab(int index) {
-    if (_tabIndex == index) return;
+    if (index < 0 || index > 2 || _tabIndex == index) return;
     _fullscreenPaneId = null;
     _tabIndex = index;
     notifyListeners();
@@ -348,11 +347,6 @@ class AppController extends ChangeNotifier {
     _fullscreenPaneId = null;
     _selectedPaneId = paneId;
     _tabIndex = 0;
-    notifyListeners();
-  }
-
-  void setInboxFilter(InboxFilter filter) {
-    _inboxFilter = filter;
     notifyListeners();
   }
 
@@ -434,7 +428,7 @@ class AppController extends ChangeNotifier {
       }
     }
     _projectQuery = projectName;
-    _tabIndex = 2;
+    _tabIndex = 1;
     notifyListeners();
   }
 
@@ -828,11 +822,17 @@ class AppController extends ChangeNotifier {
     // woken) pane before filtering so explicitly spawned shells stay visible
     // even on older desktops (<v0.3.16) that omit `remote_opened`.
     int? autoFocusId;
+    if (_spawnDeadline?.isBefore(DateTime.now()) == true) {
+      _pendingSpawnProjectId = null;
+      _pendingAgent = null;
+      _spawnDeadline = null;
+      _paneIdsBeforeSpawn = const {};
+    }
     if (_pendingSpawnProjectId != null) {
       final targetProj = _pendingSpawnProjectId!;
       final spawned = rawSnap.panes.where(
         (p) =>
-            p.projectId == targetProj &&
+            p.projectId == targetProj && p.agentKey == _pendingAgent && !p.readOnly &&
             !_paneIdsBeforeSpawn.contains(p.id) &&
             (_pendingSpawnIsShell || !p.isBareIdleShell),
       );
@@ -842,7 +842,7 @@ class AppController extends ChangeNotifier {
           _locallyOpenedShellIds.add(autoFocusId);
         }
         _pendingSpawnProjectId = null;
-        _pendingSpawnIsShell = false;
+        _pendingAgent = null;
         _paneIdsBeforeSpawn = const {};
       }
     }
@@ -897,6 +897,7 @@ class AppController extends ChangeNotifier {
     _notifiedSignatures.removeWhere((id, _) => !activeIds.contains(id));
 
     for (final pane in next.panes) {
+      if (pane.readOnly) continue;
       final sig =
           '${pane.effectiveStatus}|${pane.rateLimit?.fromProfile ?? ''}|${pane.message ?? ''}|${pane.prompt?.id ?? ''}';
       if (_notifiedSignatures[pane.id] == sig) continue;
@@ -1037,11 +1038,55 @@ class AppController extends ChangeNotifier {
       showToast('Not connected. Check the computer and try again.');
       return false;
     }
+    if (paneId != null && _snapshot.panes.any((p) => p.id == paneId && p.readOnly)) {
+      showToast('Only the parent can control this agent.');
+      return false;
+    }
     if (paneId != null && !_snapshot.panes.any((p) => p.id == paneId)) {
       showToast('This session has ended.');
       return false;
     }
     return true;
+  }
+
+  /// Revalidate the original host and thread after every await. Never replay a
+  /// write automatically if the connection drops during an upload or send.
+  Future<Map<String,dynamic>> workspaceRequest(
+    int epoch, CompanionPane? pane, String endpoint, Map<String,dynamic> body,
+  ) async {
+    final host = activeHost;
+    void validate() {
+      if (!_current(epoch) || host == null || host.id != activeHost?.id || !_hasSnapshotForHost || _phase != ConnectionPhase.connected) {
+        throw const CompanionApiException('Connection changed. Reopen the session.');
+      }
+      if (pane == null && endpoint != 'project/worktree' ||
+          pane != null && (endpoint == 'project/worktree' ||
+          (endpoint.startsWith('pane/') ? endpoint != 'pane/${pane.id}/input' : body['pane'] != pane.id))) {
+        throw const CompanionApiException('Session mismatch.');
+      }
+      if (pane != null) {
+        final now = snapshot.panes.where((p)=>p.id==pane.id).firstOrNull;
+        if (now == null || now.projectId != pane.projectId || now.chat == null || now.chat?['thread'] != pane.chat?['thread']) {
+          throw const CompanionApiException('This conversation changed.');
+        }
+        if ((now.readOnly || pane.readOnly) && endpoint != 'chat/history' && endpoint != 'download') {
+          throw const CompanionApiException('Only the parent can control this agent.');
+        }
+      }
+    }
+    validate();
+    if (isDemoMode) throw const CompanionApiException('Pair a computer to run this action.');
+    final token = await _storage.readToken(host!.id);
+    validate();
+    if (token == null) throw const CompanionApiException('Pair this computer again.');
+    try {
+      final data = await _api.workspaceRequest(baseUrl:_effectiveBaseUrl(host),token:token,endpoint:endpoint,body:body);
+      validate();
+      return data;
+    } on CompanionApiException catch(e) {
+      if (_current(epoch) && e.isUnauthorized) _handleActionError(host.id,e);
+      rethrow;
+    }
   }
 
   Future<void> sendQuickAction(int paneId, String action) async {
@@ -1585,7 +1630,8 @@ class AppController extends ChangeNotifier {
     }
 
     _pendingSpawnProjectId = targetId;
-    _pendingSpawnIsShell = false;
+    _pendingAgent = session.agentKey;
+    _spawnDeadline = DateTime.now().add(const Duration(seconds: 15));
     _paneIdsBeforeSpawn = _snapshot.panes
         .where((p) => p.projectId == targetId)
         .map((p) => p.id)
@@ -1612,7 +1658,42 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  /// Spawns a new agent (or plain terminal `'shell'`) inside `project` (or `worktree`).
+  /// Create a new branch from HEAD and follow only the requested session.
+  Future<void> startWorktree(CompanionProject project, String agent, String? profile, String name) async {
+    final epoch = _hostEpoch;
+    if (!_launchAvailable(project.id, agent, profile)) return;
+    if (!const ['claude', 'codex', 'antigravity'].contains(agent) ||
+        !RegExp(r'^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,199}$').hasMatch(name) ||
+        name.contains('..') || name.endsWith('.lock') || name.endsWith('.')) {
+      showToast('Choose a valid worktree name.');
+      return;
+    }
+    final existing = project.worktrees.map((w) => w.id).toSet();
+    final before = snapshot.panes.map((p) => p.id).toSet();
+    try {
+      await workspaceRequest(epoch, null, 'project/worktree', {
+        'project_id': project.id, 'agent': agent, 'profile_id': ?profile, 'worktree': name,
+      });
+      if (!_current(epoch)) return;
+      showToast('Creating $name from HEAD…');
+      for (var i = 0; i < 30 && _current(epoch); i++) {
+        final root = snapshot.projects.where((p) => p.id == project.id).firstOrNull;
+        final targets = root?.worktrees.where((w) => !existing.contains(w.id) &&
+          (w.branch == name || w.name == name)).map((w) => w.id).toSet() ?? <int>{};
+        final target = snapshot.panes.where((p) => !before.contains(p.id) &&
+          !p.readOnly && p.agentKey == agent && targets.contains(p.projectId)).firstOrNull;
+        if (target != null) {
+          focusPane(target.id);
+          return;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      if (_current(epoch)) showToast('Check Projects for the new worktree.');
+    } on CompanionApiException catch (e) {
+      if (_current(epoch)) showToast(e.message);
+    }
+  }
+
   Future<void> spawnAgent({
     required CompanionProject project,
     required String agent,
@@ -1665,7 +1746,8 @@ class AppController extends ChangeNotifier {
     if (token == null || !_current(epoch) || !_launchAvailable(targetId, agent, profileId)) return;
 
     _pendingSpawnProjectId = targetId;
-    _pendingSpawnIsShell = agent == 'shell';
+    _pendingAgent = agent;
+    _spawnDeadline = DateTime.now().add(const Duration(seconds: 15));
     _paneIdsBeforeSpawn = _snapshot.panes
         .where((p) => p.projectId == targetId)
         .map((p) => p.id)
@@ -1686,7 +1768,7 @@ class AppController extends ChangeNotifier {
     } on CompanionApiException catch (e) {
       if (!_current(epoch)) return;
       _pendingSpawnProjectId = null;
-      _pendingSpawnIsShell = false;
+      _pendingAgent = null;
       _paneIdsBeforeSpawn = const {};
       _handleActionError(host.id, e);
     }

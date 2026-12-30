@@ -24,125 +24,116 @@ class WelcomeScreen extends StatelessWidget {
     final c = context.slate;
     return Scaffold(
       backgroundColor: c.window,
-      body: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: const Alignment(0, -0.48),
-            radius: 0.86,
-            colors: [Color.alphaBlend(c.accentTint, c.window), c.window],
-          ),
-        ),
-        child: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, viewport) {
-              final small = viewport.maxHeight < 700;
-              return SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: viewport.maxHeight, maxWidth: 448),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const SizedBox(height: 20),
-                        Row(
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, viewport) {
+            final small = viewport.maxHeight < 700;
+            return SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: viewport.maxHeight, maxWidth: 448),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 20),
+                      Row(
+                        children: [
+                          const TernaryCodeMark(size: 36, radius: 9),
+                          const SizedBox(width: 8),
+                          Text('TernaryCode', style: SlateTypography.title(c, size: 19)),
+                        ],
+                      ),
+                      SizedBox(height: small ? 12 : 28),
+                      ExcludeSemantics(
+                        child: TweenAnimationBuilder<double>(
+                          duration: MediaQuery.disableAnimationsOf(context)
+                              ? Duration.zero
+                              : const Duration(milliseconds: 900),
+                          curve: Curves.easeOutCubic,
+                          tween: Tween(begin: 0, end: 1),
+                          builder: (_, progress, _) => CustomPaint(
+                            size: Size.fromHeight(small ? 130 : 214),
+                            painter: _PairIllustration(c, progress),
+                          ),
+                        ),
+                      ),
+                      SizedBox(height: small ? 14 : 32),
+                      Text('Pair with TernaryCode', style: SlateTypography.title(c, size: 28)),
+                      const SizedBox(height: 10),
+                      Text.rich(
+                        TextSpan(
                           children: [
-                            const TernaryCodeMark(size: 36, radius: 9),
-                            const SizedBox(width: 8),
-                            Text('TernaryCode', style: SlateTypography.title(c, size: 19)),
+                            const TextSpan(text: 'On your computer, open '),
+                            TextSpan(
+                              text: 'Settings → Phone',
+                              style: TextStyle(color: c.text, fontWeight: FontWeight.w600),
+                            ),
+                            const TextSpan(
+                              text:
+                                  ' and scan the code to follow your terminals and answer agents from here.',
+                            ),
                           ],
                         ),
-                        SizedBox(height: small ? 12 : 28),
-                        ExcludeSemantics(
-                          child: TweenAnimationBuilder<double>(
-                            duration: MediaQuery.disableAnimationsOf(context)
-                                ? Duration.zero
-                                : const Duration(milliseconds: 900),
-                            curve: Curves.easeOutCubic,
-                            tween: Tween(begin: 0, end: 1),
-                            builder: (_, progress, _) => CustomPaint(
-                              size: Size.fromHeight(small ? 130 : 214),
-                              painter: _PairIllustration(c, progress),
+                        style: SlateTypography.body(
+                          c,
+                        ).copyWith(fontSize: 15, color: c.text2, height: 1.5),
+                      ),
+                      SizedBox(height: small ? 20 : 32),
+                      SlateButton(
+                        label: 'Scan QR code',
+                        icon: PhosphorIconsRegular.qrCode,
+                        height: 52,
+                        expanded: true,
+                        onPressed: onScanQr,
+                      ),
+                      const SizedBox(height: 10),
+                      SlateButton(
+                        label: 'Enter address & code',
+                        icon: PhosphorIconsRegular.keyboard,
+                        height: 50,
+                        variant: SlateButtonVariant.secondary,
+                        expanded: true,
+                        onPressed: onManualPair,
+                      ),
+                      const SizedBox(height: 18),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(PhosphorIconsRegular.shieldCheck, color: c.done, size: 16),
+                          const SizedBox(width: 7),
+                          Flexible(
+                            child: Text(
+                              'Keys stay in Android Keystore',
+                              style: SlateTypography.body2(c),
                             ),
                           ),
+                        ],
+                      ),
+                      SizedBox(height: small ? 8 : 26),
+                      TextButton.icon(
+                        onPressed: onTryDemo,
+                        icon: Icon(
+                          PhosphorIconsRegular.playCircle,
+                          size: 18,
+                          color: c.accentText,
                         ),
-                        SizedBox(height: small ? 14 : 32),
-                        Text('Pair with TernaryCode', style: SlateTypography.title(c, size: 28)),
-                        const SizedBox(height: 10),
-                        Text.rich(
-                          TextSpan(
-                            children: [
-                              const TextSpan(text: 'On your computer, open '),
-                              TextSpan(
-                                text: 'Settings → Phone',
-                                style: TextStyle(color: c.text, fontWeight: FontWeight.w600),
-                              ),
-                              const TextSpan(
-                                text:
-                                    ' and scan the code to follow your terminals and answer agents from here.',
-                              ),
-                            ],
-                          ),
+                        label: Text(
+                          'Preview interactive demo',
                           style: SlateTypography.body(
                             c,
-                          ).copyWith(fontSize: 15, color: c.text2, height: 1.5),
+                            weight: FontWeight.w600,
+                          ).copyWith(color: c.accentText),
                         ),
-                        SizedBox(height: small ? 20 : 32),
-                        SlateButton(
-                          label: 'Scan QR code',
-                          icon: PhosphorIconsRegular.qrCode,
-                          height: 52,
-                          expanded: true,
-                          onPressed: onScanQr,
-                        ),
-                        const SizedBox(height: 10),
-                        SlateButton(
-                          label: 'Enter address & code',
-                          icon: PhosphorIconsRegular.keyboard,
-                          height: 50,
-                          variant: SlateButtonVariant.secondary,
-                          expanded: true,
-                          onPressed: onManualPair,
-                        ),
-                        const SizedBox(height: 18),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(PhosphorIconsRegular.shieldCheck, color: c.done, size: 16),
-                            const SizedBox(width: 7),
-                            Flexible(
-                              child: Text(
-                                'Keys stay in Android Keystore',
-                                style: SlateTypography.body2(c),
-                              ),
-                            ),
-                          ],
-                        ),
-                        SizedBox(height: small ? 8 : 26),
-                        TextButton.icon(
-                          onPressed: onTryDemo,
-                          icon: Icon(
-                            PhosphorIconsRegular.playCircle,
-                            size: 18,
-                            color: c.accentText,
-                          ),
-                          label: Text(
-                            'Preview interactive demo',
-                            style: SlateTypography.body(
-                              c,
-                              weight: FontWeight.w600,
-                            ).copyWith(color: c.accentText),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
                   ),
                 ),
-              );
-            },
-          ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -179,7 +170,7 @@ class _PairIllustration extends CustomPainter {
 
     for (var x = 3.0; x <= 340; x += 16) {
       for (var y = 4.0; y < 200; y += 16) {
-        dot(x, y, 1, c.accentText.withValues(alpha: 0.22));
+        dot(x, y, 1, c.lineStrong);
       }
     }
     panel(const Rect.fromLTWH(12, 28, 228, 144), 14, c.lineStrong, c.sheet);
@@ -190,7 +181,7 @@ class _PairIllustration extends CustomPainter {
     line(70, 42, 56, c.lineStrong, 3);
     for (final origin in [const Offset(36, 77), const Offset(260, 90)]) {
       if (origin.dx > 200) {
-        panel(const Rect.fromLTWH(241, 54, 86, 138), 17, c.hBlue, c.sheet);
+        panel(const Rect.fromLTWH(241, 54, 86, 138), 17, c.accentText, c.sheet);
         line(274, 65, 20, c.lineStrong, 4);
         line(274, 183, 20, c.text3, 3);
       }
@@ -224,13 +215,13 @@ class _PairIllustration extends CustomPainter {
     canvas.drawPath(
       path.extractPath(0, path.length * progress),
       Paint()
-        ..color = c.hBlue
+        ..color = c.accentText
         ..strokeWidth = 2
         ..style = PaintingStyle.stroke,
     );
     final end = path.getTangentForOffset(path.length * progress)!.position;
     for (final p in [const Offset(146, 136), end]) {
-      dot(p.dx, p.dy, 10, c.focusGlow);
+      dot(p.dx, p.dy, 10, c.accentTint);
       dot(p.dx, p.dy, 5, c.accentText);
     }
   }

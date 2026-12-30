@@ -115,7 +115,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(PhosphorIconsRegular.cameraSlash, color: Color(0xFF8BB2FF), size: 40),
+                const Icon(PhosphorIconsRegular.cameraSlash, color: Color(0xFF85AFFF), size: 40),
                 const SizedBox(height: 16),
                 Text(
                   denied ? 'Camera access is off' : 'Camera unavailable',
@@ -137,7 +137,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                 const SizedBox(height: 12),
                 TextButton(
                   onPressed: _restarting ? null : _retryCamera,
-                  style: TextButton.styleFrom(foregroundColor: const Color(0xFF8BB2FF)),
+                  style: TextButton.styleFrom(foregroundColor: const Color(0xFF85AFFF)),
                   child: const Text('Try camera again'),
                 ),
               ],
@@ -152,7 +152,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
   Widget build(BuildContext context) {
     final c = context.slate;
     return Scaffold(
-      backgroundColor: const Color(0xFF070709),
+      backgroundColor: SlateColors.dark.chrome,
       body: LayoutBuilder(
         builder: (context, constraints) {
           final short = constraints.maxHeight < 500;
@@ -171,7 +171,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
               IgnorePointer(
                 child: CustomPaint(
                   painter: _ReticleScrimPainter(
-                    accent: const Color(0xFF8BB2FF),
+                    accent: const Color(0xFF85AFFF),
                     centerYFraction: fraction,
                     boxSize: boxSize,
                   ),
@@ -210,16 +210,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                   overlayBuilder: (_, _) => overlay,
                 )
               else
-                DecoratedBox(
-                  decoration: const BoxDecoration(
-                    gradient: RadialGradient(
-                      center: Alignment(0, -0.18),
-                      radius: 0.9,
-                      colors: [Color(0xFF14141A), Color(0xFF070709)],
-                    ),
-                  ),
-                  child: overlay,
-                ),
+                ColoredBox(color: SlateColors.dark.chrome, child: overlay),
               SafeArea(
                 child: Column(
                   children: [
@@ -300,7 +291,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                                   decoration: BoxDecoration(
                                     color: const Color(0xF01A1A1D),
                                     borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: const Color(0x598BB2FF)),
+                                    border: Border.all(color: const Color(0x5985AFFF)),
                                   ),
                                   child: Row(
                                     children: [
@@ -436,7 +427,7 @@ class _CamPillButton extends StatelessWidget {
             color: active ? const Color(0x332E6BE6) : Colors.white.withValues(alpha: 0.10),
             borderRadius: BorderRadius.circular(17),
             border: Border.all(
-              color: active ? const Color(0x888BB2FF) : Colors.white.withValues(alpha: 0.14),
+              color: active ? const Color(0x8885AFFF) : Colors.white.withValues(alpha: 0.14),
             ),
           ),
           child: Row(

@@ -5,6 +5,8 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../models/agent_prompt.dart';
 import '../models/companion_models.dart';
 import '../services/interactive_prompt_parser.dart';
+import '../services/native_chat.dart';
+import '../widgets/native_workspace.dart';
 import '../state/app_controller.dart';
 import '../theme/agent_icons.dart';
 import '../theme/slate_theme.dart';
@@ -28,7 +30,6 @@ class LiveScreen extends StatefulWidget {
     super.key,
     required this.controller,
     required this.onOpenHosts,
-    required this.onOpenSettings,
     required this.onOpenFullscreen,
     required this.onOpenProjects,
     required this.onPairAgain,
@@ -36,7 +37,6 @@ class LiveScreen extends StatefulWidget {
 
   final AppController controller;
   final VoidCallback onOpenHosts;
-  final VoidCallback onOpenSettings;
   final ValueChanged<CompanionPane> onOpenFullscreen;
   final VoidCallback onOpenProjects;
   final VoidCallback onPairAgain;
@@ -54,6 +54,7 @@ class _Draft {
 
 class _LiveScreenState extends State<LiveScreen> {
   // In memory only. Two computers can both have a pane 1.
+  final _nativeDrafts = <(int, int, String?), ChatDraft>{};
   final _drafts = <(String, int), _Draft>{};
   late int _epoch = widget.controller.hostEpoch;
   final _focus = FocusNode();
@@ -61,6 +62,9 @@ class _LiveScreenState extends State<LiveScreen> {
 
   @override
   void dispose() {
+    for (final draft in _nativeDrafts.values) {
+      draft.dispose();
+    }
     for (final draft in _drafts.values) {
       draft.editor.dispose();
     }
@@ -81,6 +85,18 @@ class _LiveScreenState extends State<LiveScreen> {
     }
     final activeId = ctrl.activeHost?.id;
     final panes = ctrl.snapshot.panes;
+    _nativeDrafts.removeWhere((key, draft) {
+      final pane = panes.where((p) => p.id == key.$2).firstOrNull;
+      if (key.$1 == _epoch && ctrl.phase != ConnectionPhase.revoked) {
+        if (ctrl.phase != ConnectionPhase.connected) return false;
+        if (pane != null && !pane.readOnly && key.$3 == pane.chat?['thread']) {
+          draft.receive(pane.chat?['draft']);
+          return false;
+        }
+      }
+      draft.dispose();
+      return true;
+    });
     _drafts.removeWhere((key, draft) {
       final closed =
           activeId == key.$1 &&
@@ -140,7 +156,9 @@ class _LiveScreenState extends State<LiveScreen> {
       isScrollControlled: true,
       builder: (_) => SessionSwitcher(
         controller: widget.controller,
-        hasDraft: (id) => _drafts[(host, id)]?.editor.text.isNotEmpty ?? false,
+        hasDraft: (id) => (_drafts[(host, id)]?.editor.text.isNotEmpty ?? false) ||
+            _nativeDrafts.entries.any((e) => e.key.$2 == id &&
+                (e.value.editor.text.isNotEmpty || e.value.files.isNotEmpty)),
       ),
     );
   }
@@ -218,7 +236,6 @@ class _LiveScreenState extends State<LiveScreen> {
     final hostOnline = ctrl.phase == ConnectionPhase.connected;
     final hostReconnecting =
         ctrl.phase == ConnectionPhase.connecting || ctrl.phase == ConnectionPhase.reconnecting;
-    final hasUpdateBadge = ctrl.availableUpdate?.hasUpdate ?? false;
 
     // Offline wall or empty state keeps classic SlateTopHeader cleanly padded
     if ((showOfflineWall && host != null) || pane == null) {
@@ -232,9 +249,7 @@ class _LiveScreenState extends State<LiveScreen> {
               hostName: host?.name ?? 'No host',
               hostOnline: hostOnline,
               hostReconnecting: hostReconnecting,
-              hasUpdateBadge: hasUpdateBadge,
               onTapHost: widget.onOpenHosts,
-              onTapSettings: widget.onOpenSettings,
             ),
             const SizedBox(height: 10),
             if (showOfflineWall && host != null)
@@ -301,17 +316,42 @@ class _LiveScreenState extends State<LiveScreen> {
       );
     }
 
+    final target = _projectTargetForPane(snap, pane);
+    final header = SessionHeader(
+      controller: ctrl,
+      pane: pane,
+      onHosts: widget.onOpenHosts,
+      onProjects: widget.onOpenProjects,
+      onSwitch: _switchSession,
+      onSpawn: target == null || !hostOnline || pane.readOnly
+          ? null
+          : () => showSpawnAgentSheet(
+              context: context,
+              controller: ctrl,
+              project: target.$1,
+              initialWorktree: target.$2,
+            ),
+    );
+    if (pane.chat != null || pane.readOnly) {
+      final epoch = _epoch;
+      final key = (epoch, pane.id, pane.chat?['thread'] as String?);
+      final draft = pane.readOnly ? null : _nativeDrafts.putIfAbsent(key, () =>
+          ChatDraft(pane.id, (endpoint, body) => ctrl.workspaceRequest(epoch, pane, endpoint, body))
+              ..receive(pane.chat?['draft']));
+      return NativeWorkspace(
+        key: ValueKey(key), controller: ctrl, pane: pane, header: header, draft: draft,
+      );
+    }
+
     // The desktop reads the agent's question (0.3.35+); an older one leaves it to this phone.
     final agentPrompt = pane.prompt;
     final interactivePrompt = agentPrompt == null ? _promptFor(pane.output) : null;
     final status = pane.effectiveStatus;
     final working = status == 'running' && interactivePrompt == null;
     final draft = _drafts.putIfAbsent((host!.id, pane.id), _Draft.new);
-    final target = _projectTargetForPane(snap, pane);
     final keysVisible = _showQuickKeys || fullscreen || draft.checkEnter;
     final subBarBottomColor = pane.isUrgent ? c.statusTone(pane.effectiveStatus).$1 : c.line;
     final metaParts = [pane.profile ?? pane.label, ?pane.branch];
-    final isDark = c.isDark;
     return LayoutBuilder(
       key: ValueKey(_epoch),
       builder: (context, bounds) {
@@ -324,22 +364,7 @@ class _LiveScreenState extends State<LiveScreen> {
             if (fullscreen && !tiny)
               FullscreenToolbar(ctrl: ctrl, pane: pane)
             else if (!compact)
-              SessionHeader(
-                controller: ctrl,
-                pane: pane,
-                onHosts: widget.onOpenHosts,
-                onProjects: widget.onOpenProjects,
-                onSettings: widget.onOpenSettings,
-                onSwitch: _switchSession,
-                onSpawn: target == null || !hostOnline
-                    ? null
-                    : () => showSpawnAgentSheet(
-                        context: context,
-                        controller: ctrl,
-                        project: target.$1,
-                        initialWorktree: target.$2,
-                      ),
-              ),
+              header,
             // ── Soft Reconnecting Banner (never wipes terminal during brief drops) ──
             if (softReconnecting && !tiny)
               Padding(
@@ -516,7 +541,7 @@ class _LiveScreenState extends State<LiveScreen> {
                     children: [
                       Expanded(
                         child: ColoredBox(
-                          color: isDark ? c.inset : c.sheet,
+                          color: c.window,
                           child: TerminalOutputView(
                             paneId: pane.id,
                             agentLabel: pane.label,

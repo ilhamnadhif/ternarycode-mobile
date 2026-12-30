@@ -2,10 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
-import 'models/companion_models.dart';
-import 'screens/accounts_screen.dart';
-import 'screens/inbox_detail_screen.dart';
-import 'screens/inbox_screen.dart';
 import 'screens/live_screen.dart';
 import 'screens/manual_pair_screen.dart';
 import 'screens/notification_preview_screen.dart';
@@ -89,7 +85,7 @@ class _TernaryCodeAppState extends State<TernaryCodeApp> {
           value: SystemUiOverlayStyle(
             statusBarColor: Colors.transparent,
             statusBarIconBrightness: icons,
-            systemNavigationBarColor: c.sheet,
+            systemNavigationBarColor: c.chrome,
             systemNavigationBarIconBrightness: icons,
           ),
           child: Stack(
@@ -212,35 +208,6 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
     );
   }
 
-  void _openSettings(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (routeCtx) => SettingsScreen(
-          controller: controller,
-          onOpenHosts: () => _openHostSwitcher(routeCtx),
-          onOpenShadePreview: () {
-            Navigator.of(routeCtx).push(
-              MaterialPageRoute<void>(
-                builder: (_) => NotificationPreviewScreen(controller: controller),
-              ),
-            );
-          },
-          onUnpaired: () => Navigator.of(routeCtx).popUntil((r) => r.isFirst),
-        ),
-      ),
-    );
-  }
-
-  void _openInboxDetail(BuildContext context, CompanionPane pane) {
-    final hostEpoch = controller.hostEpoch;
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            InboxDetailScreen(controller: controller, paneId: pane.id, hostEpoch: hostEpoch),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final c = context.slate;
@@ -263,12 +230,18 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
         }
 
         final snap = controller.snapshot;
-        final waiting = snap.waitingCount;
-        final urgent = snap.urgentInboxCount;
+        final urgent = snap.urgentSessionCount;
+        final updateAvailable = controller.availableUpdate?.hasUpdate ?? false;
         final hasErr = snap.panes.any((p) => p.status == 'failed');
 
         final fullscreen = controller.fullscreenPaneId != null;
         final ime = MediaQuery.viewInsetsOf(context).bottom > 0;
+        final rail = !fullscreen && MediaQuery.sizeOf(context).width >= 760 &&
+            MediaQuery.sizeOf(context).height >= 500;
+        void navigate(int index) {
+          FocusManager.instance.primaryFocus?.unfocus();
+          controller.setTab(index);
+        }
         return PopScope(
           canPop: !fullscreen,
           onPopInvokedWithResult: (popped, _) {
@@ -277,35 +250,59 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
           child: Scaffold(
             backgroundColor: c.window,
             body: SafeArea(
-              bottom: fullscreen,
-              child: IndexedStack(
+              bottom: fullscreen || rail,
+              child: Row(children: [
+                if (rail) ...[
+                  NavigationRail(
+                    selectedIndex: controller.tabIndex,
+                    onDestinationSelected: navigate,
+                    backgroundColor: c.chrome,
+                    indicatorColor: c.accentTint,
+                    labelType: NavigationRailLabelType.all,
+                    destinations: [
+                      NavigationRailDestination(
+                        icon: Badge.count(count: urgent, isLabelVisible: urgent > 0,
+                          backgroundColor: hasErr ? c.failed : c.input, child: const Icon(PhosphorIconsRegular.chats)),
+                        label: const Text('Live'),
+                      ),
+                      const NavigationRailDestination(icon: Icon(PhosphorIconsRegular.folderSimple), label: Text('Projects')),
+                      NavigationRailDestination(
+                        icon: Badge(
+                          isLabelVisible: updateAvailable,
+                          backgroundColor: c.accent,
+                          child: const Icon(PhosphorIconsRegular.gearSix),
+                        ),
+                        label: const Text('Settings'),
+                      ),
+                    ],
+                  ),
+                  VerticalDivider(width: 1, color: c.lineSubtle),
+                ],
+                Expanded(child: IndexedStack(
                 index: controller.tabIndex,
                 children:
                     [
                           LiveScreen(
                             controller: controller,
                             onOpenHosts: () => _openHostSwitcher(context),
-                            onOpenSettings: () => _openSettings(context),
                             onOpenFullscreen: (pane) => controller.setFullscreen(pane.id),
-                            onOpenProjects: () => controller.setTab(2),
+                            onOpenProjects: () => controller.setTab(1),
                             onPairAgain: () => _openQrScanner(context),
-                          ),
-                          InboxScreen(
-                            controller: controller,
-                            onOpenHosts: () => _openHostSwitcher(context),
-                            onOpenSettings: () => _openSettings(context),
-                            onOpenDetail: (pane) => _openInboxDetail(context, pane),
                           ),
                           ProjectsScreen(
                             key: ValueKey(controller.hostEpoch),
                             controller: controller,
                             onOpenHosts: () => _openHostSwitcher(context),
-                            onOpenSettings: () => _openSettings(context),
                           ),
-                          AccountsScreen(
+                          SettingsScreen(
+                            key: ValueKey(('settings', controller.hostEpoch)),
                             controller: controller,
                             onOpenHosts: () => _openHostSwitcher(context),
-                            onOpenSettings: () => _openSettings(context),
+                            onOpenShadePreview: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => NotificationPreviewScreen(controller: controller),
+                              ),
+                            ),
                           ),
                         ].indexed
                         .map(
@@ -318,19 +315,17 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
                           ),
                         )
                         .toList(),
-              ),
+              )),
+              ]),
             ),
-            bottomNavigationBar: fullscreen || ime
+            bottomNavigationBar: fullscreen || ime || rail
                 ? null
                 : _SlateBottomNav(
                     currentIndex: controller.tabIndex,
-                    liveBadge: waiting,
-                    inboxBadge: urgent,
-                    inboxHasError: hasErr,
-                    onSelect: (index) {
-                      FocusManager.instance.primaryFocus?.unfocus();
-                      controller.setTab(index);
-                    },
+                    liveBadge: urgent,
+                    liveHasError: hasErr,
+                    updateAvailable: updateAvailable,
+                    onSelect: navigate,
                   ),
           ),
         );
@@ -343,15 +338,15 @@ class _SlateBottomNav extends StatelessWidget {
   const _SlateBottomNav({
     required this.currentIndex,
     required this.liveBadge,
-    required this.inboxBadge,
-    required this.inboxHasError,
+    required this.liveHasError,
+    required this.updateAvailable,
     required this.onSelect,
   });
 
   final int currentIndex;
   final int liveBadge;
-  final int inboxBadge;
-  final bool inboxHasError;
+  final bool liveHasError;
+  final bool updateAvailable;
   final ValueChanged<int> onSelect;
 
   @override
@@ -361,41 +356,33 @@ class _SlateBottomNav extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: c.sheet,
+        color: c.chrome,
         border: Border(top: BorderSide(color: c.lineSubtle)),
       ),
-      padding: EdgeInsets.fromLTRB(8, 6, 8, 6 + bottomPad),
+      padding: EdgeInsets.fromLTRB(8, 0, 8, 5 + bottomPad),
       child: Row(
         children: [
           _NavItem(
-            icon: PhosphorIconsRegular.terminalWindow,
+            icon: PhosphorIconsRegular.chats,
             label: 'Live',
             active: currentIndex == 0,
             badgeCount: liveBadge,
-            badgeFg: c.input,
-            badgeTint: c.inputTint,
+            badgeFg: liveHasError ? c.failed : c.input,
+            badgeTint: liveHasError ? c.failedTint : c.inputTint,
             onTap: () => onSelect(0),
           ),
           _NavItem(
-            icon: PhosphorIconsRegular.tray,
-            label: 'Inbox',
+            icon: PhosphorIconsRegular.folderSimple,
+            label: 'Projects',
             active: currentIndex == 1,
-            badgeCount: inboxBadge,
-            badgeFg: inboxHasError ? c.failed : c.input,
-            badgeTint: inboxHasError ? c.failedTint : c.inputTint,
             onTap: () => onSelect(1),
           ),
           _NavItem(
-            icon: PhosphorIconsRegular.squaresFour,
-            label: 'Projects',
+            icon: PhosphorIconsRegular.gearSix,
+            label: 'Settings',
+            updateAvailable: updateAvailable,
             active: currentIndex == 2,
             onTap: () => onSelect(2),
-          ),
-          _NavItem(
-            icon: PhosphorIconsRegular.userCircle,
-            label: 'Accounts',
-            active: currentIndex == 3,
-            onTap: () => onSelect(3),
           ),
         ],
       ),
@@ -410,6 +397,7 @@ class _NavItem extends StatelessWidget {
     required this.active,
     required this.onTap,
     this.badgeCount = 0,
+    this.updateAvailable = false,
     this.badgeFg,
     this.badgeTint,
   });
@@ -419,6 +407,7 @@ class _NavItem extends StatelessWidget {
   final bool active;
   final VoidCallback onTap;
   final int badgeCount;
+  final bool updateAvailable;
   final Color? badgeFg;
   final Color? badgeTint;
 
@@ -430,7 +419,7 @@ class _NavItem extends StatelessWidget {
       child: Semantics(
         button: true,
         selected: active,
-        label: badgeCount > 0 ? '$label, $badgeCount waiting' : label,
+        label: updateAvailable ? '$label, update available' : badgeCount > 0 ? '$label, $badgeCount waiting' : label,
         excludeSemantics: true,
         onTap: onTap,
         child: Material(
@@ -446,18 +435,17 @@ class _NavItem extends StatelessWidget {
                   AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
                     curve: Curves.easeOut,
-                    width: active ? 58 : 38,
-                    height: 30,
+                    width: 42,
+                    height: 28,
                     decoration: BoxDecoration(
-                      color: active ? c.accentTint : Colors.transparent,
-                      borderRadius: BorderRadius.circular(15),
+                      border: Border(top: BorderSide(color: active ? c.accent : Colors.transparent, width: 2)),
                     ),
                     child: Center(
                       child: Badge(
-                        isLabelVisible: badgeCount > 0,
-                        backgroundColor: Color.alphaBlend(badgeTint ?? c.inputTint, c.sheet),
+                        isLabelVisible: badgeCount > 0 || updateAvailable,
+                        backgroundColor: updateAvailable ? c.accent : Color.alphaBlend(badgeTint ?? c.inputTint, c.chrome),
                         textColor: badgeFg ?? c.input,
-                        label: Text(badgeCount > 9 ? '9+' : '$badgeCount'),
+                        label: updateAvailable ? null : Text(badgeCount > 9 ? '9+' : '$badgeCount'),
                         child: Icon(icon, size: 21, color: fg),
                       ),
                     ),

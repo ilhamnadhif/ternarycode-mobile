@@ -1,4 +1,4 @@
-/* TernaryCode Mobile — All 14 Screen Templates & Slate Mobile UI Kit.
+/* TernaryCode Mobile — Screen Templates & Slate Mobile UI Kit.
    Every screen mirrors real TernaryCode Companion data structures (src/companion.rs, src/ade.rs)
    plus Android-native enhancements (QR scanner, multi-host, quick terminal keys, lock-screen actions). */
 
@@ -61,17 +61,18 @@ window.TC = (() => {
     return `<div class="a-gesture${cls ? ' ' + cls : ''}"><i></i></div>`;
   }
 
-  function bottomNav(activeTab, waitingCount = 2, inboxCount = 3, hasErr = true) {
+  function bottomNav(activeTab, state) {
+    const waitingCount = state.panes.filter(p => p.status === 'needs_input' || p.status === 'failed' || p.rateLimit).length;
+    const hasErr = state.panes.some(p => p.status === 'failed');
     const btn = (id, label, icon, count, tone) => `
       <button class="${activeTab === id ? 'active' : ''}" data-act="tab" data-tab="${id}">
         <span class="tab-ic">${ic(icon, 's20')}${count ? `<span class="tab-badge t-${tone}">${count}</span>` : ''}</span>
         <span>${label}</span>
       </button>`;
     return `<nav class="m-nav">
-      ${btn('live', 'Live', 'term', waitingCount, 'input')}
-      ${btn('inbox', 'Inbox', 'tray', inboxCount, hasErr ? 'failed' : 'input')}
+      ${btn('live', 'Live', 'term', waitingCount, hasErr ? 'failed' : 'input')}
       ${btn('projects', 'Projects', 'squares', 0, '')}
-      ${btn('accounts', 'Accounts', 'user', 0, '')}
+      ${btn('settings', 'Settings', 'gear', 0, '')}
     </nav>${gesturePill()}`;
   }
 
@@ -85,7 +86,6 @@ window.TC = (() => {
         ${ic('caret-down', 's12')}
       </button>
       ${extraRight}
-      <button class="ibtn" data-act="open-settings" title="Settings">${ic('gear', 's18')}</button>
     </div>`;
   }
 
@@ -99,7 +99,6 @@ window.TC = (() => {
         { id: 'win', name: 'Desktop PC', os: 'Windows', via: 'Cloudflare', addr: 'https://tc.ilham.dev', latency: '—', online: false, lastSeen: '2h ago', panes: 0 },
       ],
       selectedPane: 1,
-      inboxFilter: 'all',
       projectQuery: '',
       failoverMode: 'auto',
       termFont: 11,
@@ -189,9 +188,6 @@ window.TC = (() => {
           ].join('\n'),
         },
       ],
-      finished: [
-        { id: 'fin-1', project: 'docs-site', hue: 'amber', letter: 'D', agent: 'antigravity', who: 'Antigravity CLI', title: 'Updated onboarding copy · 2 files', age: '9m' },
-      ],
       projects: [
         {
           id: 1, name: 'storefront', letter: 'S', hue: 'blue', branch: 'main',
@@ -259,8 +255,9 @@ window.TC = (() => {
     return `<div class="meter">
       <div class="meter-top">
         <span class="meter-lbl">${esc(label)}</span>
-        <span class="meter-val${w.pct >= 70 ? ' c-' + tone : ''}">${w.pct}% · ${esc(w.tok)}</span>
+        <span class="meter-tokens">${esc(w.tok)} tokens</span>
         <span class="meter-rst">↺ ${esc(w.reset)}</span>
+        <span class="meter-val${w.pct >= 70 ? ' c-' + tone : ''}">${w.pct}%</span>
       </div>
       <div class="bar"><i class="b-${tone}" style="width:${w.pct}%"></i></div>
     </div>`;
@@ -407,7 +404,7 @@ window.TC = (() => {
 
     return `${androidBar()}
       ${bg}
-      ${bottomNav('live', 2, 3, true)}
+      ${bottomNav('live', state)}
       <div class="sheet-overlay" data-act="close-overlay">
         <div class="bsheet" data-act="noop">
           <div class="bsheet-handle"></div>
@@ -535,11 +532,9 @@ window.TC = (() => {
 
   function screenLive(state, paneIdx = null, opts = {}) {
     const pane = paneIdx != null ? state.panes[paneIdx] : null;
-    const waiting = state.panes.filter(p => p.status === 'needs_input' || p.rateLimit).length;
-    const inboxCnt = state.panes.filter(p => p.status === 'needs_input' || p.status === 'failed' || p.rateLimit).length;
     return `${androidBar()}
       <div class="m-body">${renderLiveInner(state, pane, opts)}</div>
-      ${bottomNav('live', waiting, inboxCnt, state.panes.some(p => p.status === 'failed'))}`;
+      ${bottomNav('live', state)}`;
   }
 
   // 08 · Fullscreen Terminal
@@ -589,134 +584,9 @@ window.TC = (() => {
       ${gesturePill('win')}`;
   }
 
-  // 09 · Inbox List
-  function screenInbox(state) {
-    const host = state.hosts.find(h => h.id === state.hostId) || state.hosts[0];
-    const urgent = state.panes.filter(p => p.status === 'needs_input' || p.status === 'failed' || p.rateLimit);
-    const donePanes = state.panes.filter(p => p.status === 'done');
-    const finishedCount = donePanes.length + state.finished.length;
-    const total = urgent.length + finishedCount;
-    const f = state.inboxFilter || 'all';
-    const waiting = state.panes.filter(p => p.status === 'needs_input' || p.rateLimit).length;
-
-    return `${androidBar()}
-      <div class="m-body">
-        ${topHead('Inbox', host.name, host.online ? 'ok' : 'warn')}
-        <div class="seg">
-          <button class="${f === 'all' ? 'on' : ''}" data-act="inbox-filter" data-filter="all">All <span class="cnt">${total}</span></button>
-          <button class="${f === 'needs' ? 'on' : ''}" data-act="inbox-filter" data-filter="needs">Needs you <span class="cnt">${urgent.length}</span></button>
-          <button class="${f === 'done' ? 'on' : ''}" data-act="inbox-filter" data-filter="done">Finished <span class="cnt">${finishedCount}</span></button>
-        </div>
-        ${f !== 'done' ? `
-          <div class="sect-label" style="margin-top:2px">Needs you · oldest first</div>
-          ${urgent.map(p => `
-            <div class="inbox-item click ${p.status === 'needs_input' ? 'urgent' : ''}" data-act="open-inbox-detail" data-pane="${p.id}">
-              <div class="inbox-top">
-                <span class="pa ${p.hue}">${p.letter}</span>
-                <div class="grow">
-                  <div style="display:flex;align-items:center;gap:6px">
-                    ${glyph(p.rateLimit ? 'rate_limited' : p.status, 12, false)}
-                    <span class="t1">${esc(p.project)}</span>
-                    <span class="data" style="margin:0">${esc(p.label)}</span>
-                  </div>
-                  <div class="t2">${esc(p.rateLimit ? `${p.rateLimit.fromProfile} hit 5h limit · resets in ${p.rateLimit.resetsIn}` : p.message)}</div>
-                </div>
-                <span class="age">${esc(p.age)}</span>
-              </div>
-              ${p.status === 'needs_input' ? `
-                <div class="inbox-acts">
-                  <button class="btn primary xs" data-act="quick" data-pane="${p.id}" data-kind="approve">Approve</button>
-                  <button class="btn secondary xs" data-act="quick" data-pane="${p.id}" data-kind="reject">Reject</button>
-                </div>` : p.rateLimit ? `
-                <div class="inbox-acts">
-                  <button class="btn primary xs" data-act="failover" data-pane="${p.id}" data-profile="claude2">Resume on claude2</button>
-                </div>` : ''}
-            </div>`).join('')}
-        ` : ''}
-        ${f !== 'needs' ? `
-          <div class="sect-label" style="margin-top:4px">Finished</div>
-          ${donePanes.map(p => `
-            <div class="inbox-item click" data-act="focus-pane" data-pane="${p.id}">
-              <div class="inbox-top">
-                <span class="pa ${p.hue}">${p.letter}</span>
-                <div class="grow">
-                  <div style="display:flex;align-items:center;gap:6px">
-                    ${glyph('done', 12, false)}
-                    <span class="t1">${esc(p.project)}</span>
-                  </div>
-                  <div class="t2">${esc(p.label)} finished · ${esc(p.task)}</div>
-                </div>
-                <span class="age">now</span>
-              </div>
-            </div>`).join('')}
-          ${state.finished.map(it => `
-            <div class="inbox-item click" data-act="toast" data-msg="Opened ${esc(it.project)}">
-              <div class="inbox-top">
-                <span class="pa ${it.hue}">${it.letter}</span>
-                <div class="grow">
-                  <div style="display:flex;align-items:center;gap:6px">
-                    ${glyph('done', 12, false)}
-                    <span class="t1">${esc(it.project)}</span>
-                    <span class="data" style="margin:0">${esc(it.who)}</span>
-                  </div>
-                  <div class="t2">${esc(it.title)}</div>
-                </div>
-                <span class="age">${esc(it.age)}</span>
-              </div>
-            </div>`).join('')}
-        ` : ''}
-      </div>
-      ${bottomNav('inbox', waiting, urgent.length, state.panes.some(p => p.status === 'failed'))}`;
-  }
-
-  // 10 · Inbox Item Detail
-  function screenInboxDetail(state, paneId = 1) {
-    const pane = state.panes.find(p => p.id === paneId) || state.panes[0];
-    const waiting = state.panes.filter(p => p.status === 'needs_input' || p.rateLimit).length;
-    const inboxCnt = state.panes.filter(p => p.status === 'needs_input' || p.status === 'failed' || p.rateLimit).length;
-
-    return `${androidBar()}
-      <div class="m-body">
-        <div class="m-head">
-          <button class="ibtn" data-act="tab" data-tab="inbox">${ic('arrow-left', 's18')}</button>
-          <span class="pa sm ${pane.hue}">${pane.letter}</span>
-          <span class="t1" style="font-size:14px">${esc(pane.project)}</span>
-          <span class="sp"></span>
-          ${pill(pane.rateLimit ? 'rate_limited' : pane.status, pane.statusLabel)}
-        </div>
-        <div style="display:flex;flex-direction:column;gap:8px">
-          <div style="font-size:17px;line-height:23px;font-weight:600;letter-spacing:-0.015em">
-            ${esc(pane.askTitle || pane.message)}
-          </div>
-          <div class="cmd-box">
-            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span class="ps">$</span>${esc(pane.askCmd || pane.message)}</span>
-            <span class="tool">${esc(pane.askTool || pane.label)}</span>
-          </div>
-          <div class="data">Asked ${esc(pane.age)} ago via ${esc(pane.label)} hooks · account ${esc(pane.profile || 'default')}</div>
-        </div>
-        ${pane.status === 'needs_input' ? `
-          <div class="trio">
-            <button class="btn primary" data-act="quick" data-pane="${pane.id}" data-kind="approve">Approve</button>
-            <button class="btn secondary" data-act="quick" data-pane="${pane.id}" data-kind="reject">Reject</button>
-            <button class="btn raised" data-act="focus-pane" data-pane="${pane.id}">Open Live</button>
-          </div>` : `
-          <button class="btn primary block" data-act="focus-pane" data-pane="${pane.id}">Open in Live</button>`}
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px">
-          <span class="sect-label">Last lines</span>
-          <span class="mono c-accent" style="font-size:11px">● live</span>
-        </div>
-        <div class="term-sheet" style="min-height:230px">
-          <div class="term-out">${pane.htmlOut}</div>
-        </div>
-      </div>
-      ${bottomNav('inbox', waiting, inboxCnt, state.panes.some(p => p.status === 'failed'))}`;
-  }
-
-  // 11 · Projects, Worktrees & Sessions
+  // 09 · Projects, Worktrees & Sessions
   function screenProjects(state) {
     const host = state.hosts.find(h => h.id === state.hostId) || state.hosts[0];
-    const waiting = state.panes.filter(p => p.status === 'needs_input' || p.rateLimit).length;
-    const inboxCnt = state.panes.filter(p => p.status === 'needs_input' || p.status === 'failed' || p.rateLimit).length;
     const q = (state.projectQuery || '').trim().toLowerCase();
     const list = state.projects.filter(pr =>
       !q || pr.name.toLowerCase().includes(q) || pr.sessions.some(s => s.title.toLowerCase().includes(q))
@@ -760,34 +630,34 @@ window.TC = (() => {
             </div>
           </section>`).join('')}
       </div>
-      ${bottomNav('projects', waiting, inboxCnt, state.panes.some(p => p.status === 'failed'))}`;
+      ${bottomNav('projects', state)}`;
   }
 
-  // 12 · Accounts & Usage Quotas
-  function screenAccounts(state) {
-    const host = state.hosts.find(h => h.id === state.hostId) || state.hosts[0];
-    const waiting = state.panes.filter(p => p.status === 'needs_input' || p.rateLimit).length;
-    const inboxCnt = state.panes.filter(p => p.status === 'needs_input' || p.status === 'failed' || p.rateLimit).length;
-    const healthyCnt = state.profiles.filter(p => p.state !== 'rate_limited').length;
-
-    return `${androidBar()}
-      <div class="m-body">
-        ${topHead('Accounts', host.name, host.online ? 'ok' : 'warn')}
-        <div class="stat-strip">
-          <div class="stat-cell"><span class="stat-lbl">Running</span><span class="stat-val">${state.panes.filter(p => p.status === 'running' || p.status === 'needs_input').length}</span></div>
-          <div class="stat-cell"><span class="stat-lbl">Healthy</span><span class="stat-val c-done">${healthyCnt}/${state.profiles.length}</span></div>
-          <div class="stat-cell"><span class="stat-lbl">5h tokens</span><span class="stat-val">2.1M</span></div>
-        </div>
-        <div class="card">
+  function accountSection(state) {
+    const healthy = state.profiles.filter(p => p.state !== 'rate_limited').length;
+    const agents = [...new Set(state.profiles.map(p => p.agent))].slice(0, 3);
+    return `<div class="card">
+          <button class="row click account-toggle" data-act="toggle-accounts" aria-expanded="${!!state.showAccounts}" aria-controls="account-quotas">
+            <span class="grow">
+              <span class="t1">Accounts</span>
+              <span class="t2">${healthy} of ${state.profiles.length} available · 2.1M tokens in 5h</span>
+            </span>
+            <span class="account-icons">${agents.map(agent => agentTile(agent)).join('')}</span>
+            ${ic('caret-down','s12')}
+          </button>
           <div class="row click" data-act="toggle-failover">
             <div class="grow">
               <div class="t1">Failover mode</div>
-              <div class="t2">When an account hits its 5h or weekly limit</div>
+              <div class="t2">Across providers</div>
             </div>
             <span class="tag t-accent">${state.failoverMode === 'auto' ? 'Automatic' : 'Ask me'}</span>
           </div>
         </div>
-        <div class="sect-label">Failover order</div>
+        <div id="account-quotas" ${state.showAccounts ? '' : 'hidden'}>
+          <div class="settings-heading">
+            <span class="sect-label">Failover order</span>
+            <span class="data">${state.panes.filter(p => p.status === 'running').length} running</span>
+          </div>
         ${state.profiles.map(p => `
           <div class="acct-card">
             <div class="acct-top">
@@ -806,58 +676,54 @@ window.TC = (() => {
             ${quotaMeter('Weekly', p.wk)}
             ${p.activeIn ? `<div class="data">Active in ${esc(p.activeIn)}</div>` : ''}
           </div>`).join('')}
-      </div>
-      ${bottomNav('accounts', waiting, inboxCnt, state.panes.some(p => p.status === 'failed'))}`;
+        </div>`;
   }
 
-  // 13 · Settings, Notifications & Android APK Updates
+  // 10 · Settings, accounts and notifications
   function screenSettings(state) {
     const host = state.hosts.find(h => h.id === state.hostId) || state.hosts[0];
     const s = state.settings;
     const sw = (key, on) => `<button class="sw ${on ? 'on' : ''}" data-act="toggle-setting" data-key="${key}" aria-pressed="${on}"><i></i></button>`;
-    const theme = document.documentElement.dataset.theme || 'dark';
+    const theme = state.appearance || document.documentElement.dataset.theme || 'dark';
 
     return `${androidBar()}
-      <div class="m-body">
-        <div class="m-head">
-          <button class="ibtn" data-act="close-settings">${ic('arrow-left', 's18')}</button>
-          <h1 style="font-size:19px">Settings</h1>
-          <span class="sp"></span>
-          <button class="go-btn" data-act="go-screen" data-screen="android-notif">${ic('bell', 's12')}Shade preview</button>
-        </div>
-
-        <div class="sect-label">Connection</div>
+      <div class="m-body settings-page">
+        <div class="m-head"><h1>Settings</h1></div>
         <div class="card">
           <div class="row click" data-act="open-hosts">
-            <span class="dot ok"></span>
+            <span class="dot ${host.online ? 'ok' : 'warn'}"></span>
             <div class="grow">
               <div class="t1">${esc(host.name)}</div>
               <div class="data">${esc(host.addr)} · ${esc(host.via)}</div>
             </div>
-            <span class="data">Switch</span>
-          </div>
-          <div class="row">
-            <div class="grow">
-              <div class="t1">Background keep-alive</div>
-              <div class="t2">Android foreground service keeps SSE live</div>
-            </div>
-            ${sw('keepAlive', s.keepAlive)}
+            ${ic('caret-down', 's12')}
           </div>
         </div>
 
-        <div class="sect-label">Android notifications</div>
+        ${accountSection(state)}
+        <div class="sect-label">Appearance</div>
+        <div class="seg">
+          <button class="${theme === 'dark' ? 'on' : ''}" data-act="set-theme" data-theme="dark">Dark</button>
+          <button class="${theme === 'light' ? 'on' : ''}" data-act="set-theme" data-theme="light">Light</button>
+          <button class="${theme === 'system' ? 'on' : ''}" data-act="set-theme" data-theme="system">System</button>
+        </div>
+
+        <div class="settings-heading">
+          <span class="sect-label">Notifications</span>
+          <button data-act="go-screen" data-screen="android-notif">Preview</button>
+        </div>
         <div class="card">
           <div class="row">
             <div class="grow">
-              <div class="t1">Needs input (with Approve/Reject)</div>
-              <div class="t2">Answer agents directly from lock screen</div>
+              <div class="t1">Agent requests</div>
+              <div class="t2">Review questions and approvals</div>
             </div>
             ${sw('notifInput', s.notifInput)}
           </div>
           <div class="row">
             <div class="grow">
               <div class="t1">Rate limit &amp; failover</div>
-              <div class="t2">Alert with 1-tap Resume on next account</div>
+              <div class="t2">Get alerted when an account hits its limit</div>
             </div>
             ${sw('notifLimit', s.notifLimit)}
           </div>
@@ -868,36 +734,35 @@ window.TC = (() => {
             </div>
             ${sw('notifFailed', s.notifFailed)}
           </div>
-          <div class="row">
-            <div class="grow">
-              <div class="t1">Haptic feedback</div>
-              <div class="t2">Tactile confirmation on Approve &amp; Stop</div>
-            </div>
-            ${sw('haptics', s.haptics)}
-          </div>
-        </div>
-
-        <div class="sect-label">Appearance</div>
-        <div class="card" style="padding:10px 12px">
-          <div class="seg">
-            <button class="${theme === 'dark' ? 'on' : ''}" data-act="set-theme" data-theme="dark">Dark</button>
-            <button class="${theme === 'light' ? 'on' : ''}" data-act="set-theme" data-theme="light">Light</button>
-          </div>
         </div>
 
         <div class="sect-label">App &amp; security</div>
         <div class="card">
           <div class="row">
             <div class="grow">
+              <div class="t1">Background keep-alive</div>
+              <div class="t2">Stay connected while Android allows it</div>
+            </div>
+            ${sw('keepAlive', s.keepAlive)}
+          </div>
+          <div class="row">
+            <div class="grow">
+              <div class="t1">Haptic feedback</div>
+              <div class="t2">Vibrate on approval and stop</div>
+            </div>
+            ${sw('haptics', s.haptics)}
+          </div>
+          <div class="row">
+            <div class="grow">
               <div class="t1">Biometric unlock</div>
-              <div class="t2">Require fingerprint before approving</div>
+              <div class="t2">Verify your identity before approval</div>
             </div>
             ${sw('biometric', s.biometric)}
           </div>
-          <div class="row click" data-act="toast" data-msg="Up to date · v0.1.0 (arm64 APK)">
+          <div class="row click" data-act="toast" data-msg="Up to date · v0.6.0 (arm64 APK)">
             <div class="grow">
               <div class="t1">TernaryCode Mobile</div>
-              <div class="data">v0.1.0 · GitHub APK self-updater</div>
+              <div class="data">v0.6.0</div>
             </div>
             <span class="go-btn">Check</span>
           </div>
@@ -905,10 +770,10 @@ window.TC = (() => {
 
         <button class="btn danger block" data-act="go-screen" data-screen="welcome">${ic('signout', 's16')}Unpair this device</button>
       </div>
-      ${gesturePill('win')}`;
+      ${bottomNav('settings', state)}`;
   }
 
-  // 14 · Android Lock Screen / Notification Shade (Native Quick-Approve)
+  // 11 · Android Lock Screen / Notification Shade (Native Quick-Approve)
   function screenAndroidNotif() {
     return `${androidBar({ onDark: true, darkBg: '#0B0B0E' })}
       <div class="android-shade">
@@ -963,7 +828,7 @@ window.TC = (() => {
       ${gesturePill('dark-cam')}`;
   }
 
-  /* ---------------------------------------------------------------- Complete 14-Screen Catalogue */
+  /* ---------------------------------------------------------------- Interactive Screen Catalogue */
   const FLOWS = [
     {
       id: 'flow-pair', num: '01', title: 'Onboarding, QR Pairing & Multi-Host',
@@ -986,21 +851,18 @@ window.TC = (() => {
       ],
     },
     {
-      id: 'flow-inbox', num: '03', title: 'Inbox, Projects & Sessions',
-      desc: 'Cross-project triage oldest-first, full context before approving, and 1-tap session resume across worktrees.',
+      id: 'flow-projects', num: '03', title: 'Projects & Sessions',
+      desc: 'Find a worktree and resume a session. Live shows which sessions need attention.',
       screens: [
-        { id: 'inbox', idx: '09', name: 'Inbox · Attention Queue', note: 'Segmented All / Needs you / Finished list with inline quick Approve/Reject and Resume failover actions.', render: st => screenInbox(st) },
-        { id: 'inbox-detail', idx: '10', name: 'Inbox · Item Detail', note: 'Full command box, hook provenance, primary Approve/Reject/Open Live buttons, and live terminal tail.', render: st => screenInboxDetail(st, 1) },
-        { id: 'projects', idx: '11', name: 'Projects & Worktrees', note: 'Filterable project groups with Slate letter avatars, git branches, worktrees, Live tags, and Resume buttons.', render: st => screenProjects(st) },
+        { id: 'projects', idx: '09', name: 'Projects & Worktrees', note: 'Filterable project groups with Slate letter avatars, git branches, worktrees, Live tags, and Resume buttons.', render: st => screenProjects(st) },
       ],
     },
     {
-      id: 'flow-ops', num: '04', title: 'Accounts, Settings & Android OS',
+      id: 'flow-ops', num: '04', title: 'Settings & Android OS',
       desc: 'Multi-account 5h/weekly quota tracking, Android foreground service controls, APK self-updater, and lock-screen actions.',
       screens: [
-        { id: 'accounts', idx: '12', name: 'Accounts & Quotas', note: 'Failover summary strip, Automatic/Ask policy, and ranked 5h + weekly meters with exact reset countdowns.', render: st => screenAccounts(st) },
-        { id: 'settings', idx: '13', name: 'Settings & APK Updates', note: 'Foreground keep-alive, per-event notification toggles, biometric lock, Dark/Light switch, and APK updater.', render: st => screenSettings(st) },
-        { id: 'android-notif', idx: '14', name: 'Android Lock Screen Actions', note: 'Native Android notification shade: Approve, Reject, or Resume on claude2 without even opening the app.', render: () => screenAndroidNotif() },
+        { id: 'settings', idx: '10', name: 'Settings & Accounts', note: 'Expand Accounts for quota usage and failover order. Phone preferences remain on the same page.', render: st => screenSettings(st) },
+        { id: 'android-notif', idx: '11', name: 'Android Lock Screen Actions', note: 'Native Android notification shade: Approve, Reject, or Resume on claude2 without even opening the app.', render: () => screenAndroidNotif() },
       ],
     },
   ];
@@ -1015,10 +877,7 @@ window.TC = (() => {
       hosts: screenHostsOverlay,
       live: screenLive,
       fullscreen: screenFullscreen,
-      inbox: screenInbox,
-      'inbox-detail': screenInboxDetail,
       projects: screenProjects,
-      accounts: screenAccounts,
       settings: screenSettings,
       'android-notif': screenAndroidNotif,
     },

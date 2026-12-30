@@ -50,10 +50,7 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
   static const List<_AgentOption> _agents = [
     _AgentOption('claude', 'Claude Code', true),
     _AgentOption('codex', 'Codex', true),
-    _AgentOption('devin', 'Devin CLI', true),
     _AgentOption('antigravity', 'Antigravity', true),
-    _AgentOption('opencode', 'OpenCode', false),
-    _AgentOption('gemini', 'Gemini CLI', false),
     _AgentOption('shell', 'Terminal', false),
   ];
 
@@ -61,6 +58,10 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
   String? _selectedProfileId; // null = let the desktop choose
   int? _selectedWorktreeId; // null = root project folder
   bool _starting = false;
+  bool _newTree = false;
+  String _branch = '';
+  bool get _validName => RegExp(r'^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,199}$').hasMatch(_branch) &&
+      !_branch.contains('..') && !_branch.endsWith('.lock') && !_branch.endsWith('.');
   late final int _hostEpoch;
 
   @override
@@ -103,6 +104,10 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
     if (_starting || _hostEpoch != widget.controller.hostEpoch) return;
     setState(() => _starting = true);
     Navigator.of(context).pop();
+    if (_newTree) {
+      await widget.controller.startWorktree(project, _selectedAgent, _selectedProfileId, _branch);
+      return;
+    }
     await widget.controller.spawnAgent(
       project: project,
       worktree: worktree,
@@ -139,7 +144,7 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
   @override
   Widget build(BuildContext context) {
     final c = context.slate;
-    final bottomPad = MediaQuery.of(context).padding.bottom;
+    final bottomPad = MediaQuery.of(context).padding.bottom + MediaQuery.viewInsetsOf(context).bottom;
     final maxH = MediaQuery.sizeOf(context).height * 0.84;
 
     return ListenableBuilder(
@@ -167,6 +172,8 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
             ),
           );
         }
+        final canCreate = project.branch?.isNotEmpty == true &&
+            _selectedAgent != 'shell' && !widget.controller.isDemoMode;
         final profiles = _matchingProfiles();
         final staleAccount =
             _selectedProfileId != null && !profiles.any((p) => p.id == _selectedProfileId);
@@ -242,7 +249,7 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         // ── Optional Worktree Selector ──
-                        if (project.worktrees.isNotEmpty) ...[
+                        if (canCreate || project.worktrees.isNotEmpty) ...[
                           const SlateSectionLabel('Workspace'),
                           const SizedBox(height: 7),
                           SizedBox(
@@ -253,9 +260,18 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
                                 _TargetChip(
                                   icon: PhosphorIconsFill.folderSimple,
                                   label: project.branch ?? project.name,
-                                  selected: worktree == null,
-                                  onTap: () => setState(() => _selectedWorktreeId = null),
+                                  selected: worktree == null && !_newTree,
+                                  onTap: () => setState(() { _selectedWorktreeId = null; _newTree = false; }),
                                 ),
+                                if (canCreate) ...[
+                                  const SizedBox(width: 6),
+                                  _TargetChip(
+                                    icon: PhosphorIconsRegular.plus,
+                                    label: 'New worktree',
+                                    selected: _newTree,
+                                    onTap: () => setState(() { _selectedWorktreeId = null; _newTree = true; }),
+                                  ),
+                                ],
                                 for (final wt in project.worktrees) ...[
                                   const SizedBox(width: 6),
                                   _TargetChip(
@@ -264,7 +280,7 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
                                     badge: wt.merged ? 'merged' : null,
                                     selected: worktree?.id == wt.id && wt.id > 0,
                                     onTap: wt.id > 0
-                                        ? () => setState(() => _selectedWorktreeId = wt.id)
+                                        ? () => setState(() { _selectedWorktreeId = wt.id; _newTree = false; })
                                         : null,
                                   ),
                                 ],
@@ -309,6 +325,7 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
                                         onTap: () {
                                           setState(() {
                                             _selectedAgent = opt.slug;
+                                            if (opt.slug == 'shell') _newTree = false;
                                             _selectedProfileId = null;
                                           });
                                         },
@@ -416,21 +433,27 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
                           ),
                         ],
 
+                        if (_newTree) TextFormField(
+                          initialValue: _branch, autofocus: true, autocorrect: false,
+                          decoration: InputDecoration(labelText: 'New branch from HEAD',
+                            errorText: _branch.isNotEmpty && !_validName ? 'Enter a valid branch name without /' : null),
+                          onChanged: (text) => setState(() => _branch = text.trim()),
+                        ),
                         // ── Primary Action: New Session ──
                         const SizedBox(height: 16),
                         SlateButton(
-                          label: _selectedAgent == 'shell'
+                          label: _newTree ? 'Create worktree & start' : _selectedAgent == 'shell'
                               ? 'New Terminal'
                               : 'New ${_activeOption.label} session',
                           icon: PhosphorIconsRegular.plus,
                           variant: SlateButtonVariant.primary,
                           expanded: true,
                           busy: _starting,
-                          onPressed: staleAccount ? null : () => _startNew(project, worktree),
+                          onPressed: staleAccount || (_newTree && (!canCreate || !_validName)) ? null : () => _startNew(project, worktree),
                         ),
 
                         // ── Resume Session History ──
-                        if (_selectedAgent != 'shell') ...[
+                        if (!_newTree && _selectedAgent != 'shell') ...[
                           const SizedBox(height: 16),
                           Row(
                             children: [

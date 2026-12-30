@@ -196,20 +196,15 @@ void main() {
     expect(ctrl.selectedPane!.output, failed.output);
   });
 
-  testWidgets('Inbox detail stays pinned if the desktop closes its pane', (tester) async {
+  testWidgets('Live clears a stale approval when its session ends', (tester) async {
     final ctrl = await workspace(tester);
     final original = ctrl.selectedPane!;
-    ctrl.setTab(1);
-    await tester.pump();
-    await tester.tap(find.text('Bash command · npm test -- auth'));
-    await transition(tester);
+    expect(find.text('Allow'), findsOneWidget);
     await ctrl.closePane(original);
-    await tester.pump();
-    expect(find.text('Session ended'), findsOneWidget);
-    expect(find.text('Allow'), findsNothing);
-    await tester.tap(find.text('Back to Inbox'));
     await transition(tester);
-    expect(ctrl.tabIndex, 1);
+    expect(ctrl.selectedPane?.id, isNot(original.id));
+    expect(find.text('Allow'), findsNothing);
+    expect(ctrl.tabIndex, 0);
     await tester.pump(const Duration(seconds: 3));
   });
 
@@ -228,7 +223,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Preview interactive demo'));
     await tester.pump();
-    await tester.tap(find.byTooltip('Settings'));
+    await tester.tap(find.text('Settings'));
     await transition(tester);
     await tester.tap(find.text('System'));
     await transition(tester);
@@ -240,19 +235,53 @@ void main() {
     expect(ctrl.hosts, isEmpty);
   });
 
-  testWidgets('Devin CLI in agent picker opens the requested project', (tester) async {
+  testWidgets('Supported native provider in agent picker opens the requested project', (tester) async {
     final ctrl = await workspace(tester);
     await tester.tap(find.byTooltip('New or resume agent'));
     await transition(tester);
-    await tester.tap(find.text('Devin CLI'));
+    expect(find.text('Devin CLI'), findsNothing);
+    await tester.tap(find.text('Antigravity'));
     await tester.pump();
-    await tester.ensureVisible(find.text('New Devin CLI session'));
-    await tester.tap(find.text('New Devin CLI session'));
+    await tester.ensureVisible(find.text('New Antigravity session'));
+    await tester.tap(find.text('New Antigravity session'));
     await transition(tester);
-    expect(ctrl.selectedPane?.agentKey, 'devin');
+    expect(ctrl.selectedPane?.agentKey, 'antigravity');
     expect(ctrl.selectedPane?.projectName, 'storefront');
     await tester.pump(const Duration(seconds: 3));
   });
+
+  for (final size in [const Size(320, 568), const Size(800, 1024)]) {
+    testWidgets('Settings keeps quotas and preferences in one tab at $size', (tester) async {
+      final ctrl = await workspace(tester);
+      tester.view.physicalSize = size;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await transition(tester);
+      expect(find.text('Accounts'), findsNothing);
+      expect(find.byTooltip('Settings'), findsNothing);
+      await tester.tap(find.text('Settings'));
+      await transition(tester);
+      expect(ctrl.tabIndex, 2);
+      expect(find.text('FAILOVER ORDER'), findsNothing);
+      await tester.tap(find.text('Accounts'));
+      await transition(tester);
+      expect(find.text('FAILOVER ORDER'), findsOneWidget);
+      expect(find.text('claude1'), findsOneWidget);
+      expect(Navigator.of(tester.element(find.text('Accounts'))).canPop(), isFalse);
+      await tester.tap(find.text('Accounts'));
+      await transition(tester);
+      final requests = find.text('Agent requests');
+      await tester.scrollUntilVisible(requests.hitTestable(), 120);
+      final initial = ctrl.settings.notifInput;
+      await tester.tap(requests);
+      await transition(tester);
+      expect(ctrl.settings.notifInput, !initial);
+      await tester.tap(find.text('Live'));
+      await transition(tester);
+      expect(ctrl.tabIndex, 0);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   for (final size in [const Size(320, 568), const Size(640, 360), const Size(800, 1024)]) {
     testWidgets('responsive tabs, multiline keyboard and questions at $size', (tester) async {
@@ -261,7 +290,7 @@ void main() {
       tester.platformDispatcher.textScaleFactorTestValue = 1.5;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await tester.pump();
-      for (final index in [1, 2, 3, 0]) {
+      for (final index in [1, 2, 0]) {
         ctrl.setTab(index);
         await tester.pump();
       }

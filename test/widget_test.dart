@@ -28,7 +28,7 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('Full 14-screen user flow across Slate Dark and Light themes',
+  testWidgets('Main user flow across Slate Dark and Light themes',
       (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
@@ -173,31 +173,20 @@ void main() {
       'idle',
     );
 
-    // Screen 09 · Inbox Queue + segmented filters + Screen 10 Detail
-    await tester.tap(find.text('Inbox'));
+    // Outstanding approvals stay accessible from Live without a separate queue screen.
+    expect(find.text('Inbox'), findsNothing);
+    await tester.tap(find.text('Live'));
     await tester.pump();
-    expect(find.text('NEEDS YOUR ATTENTION'), findsOneWidget);
-    await tester.tap(find.text('Finished'));
-    await tester.pump();
-    expect(find.text('FINISHED'), findsOneWidget);
-    await tester.tap(find.text('All'));
-    await tester.pump();
-
-    // The question, read from the agent's screen, sums up the item.
-    expect(find.text('Bash command · npm test -- auth'), findsOneWidget);
-    expect(find.text('Allow'), findsOneWidget, reason: 'an approval is answered from the list');
-
-    // Open Screen 10 (Inbox Item Detail for storefront): the question's card, answered there.
-    await tester.tap(find.text('Bash command · npm test -- auth'));
+    await tester.tap(find.byTooltip('Switch session'));
     await pumpRoute(tester);
-    expect(find.text('LAST LINES'), findsOneWidget);
-    expect(find.text('Open in Live'), findsOneWidget);
+    await tester.tap(find.text('Needs you'));
+    await tester.pump();
+    await tester.tap(find.text('Fix OAuth redirect loop'));
+    await pumpRoute(tester);
     expect(find.text('\$ npm test -- auth'), findsOneWidget);
     await tester.tap(find.text('Allow'));
     await tester.pump();
-    expect(find.text('\$ npm test -- auth'), findsNothing, reason: 'answered: the card is gone');
-    await tester.tap(find.byTooltip('Back'));
-    await pumpRoute(tester);
+    expect(find.text('\$ npm test -- auth'), findsNothing);
 
     // Screen 11 · Projects search + tap idle project (docs-site) -> New / Resume Agent popup with history!
     await tester.tap(find.text('Projects'));
@@ -236,7 +225,7 @@ void main() {
     expect(ctrl.selectedPane?.projectName, 'zain-iq');
     expect(ctrl.snapshot.panes.length, 6);
 
-    // Clear filter, verify closing an active pane in ACTIVE tree, and switch to Accounts
+    // Clear filter, verify closing an active pane in ACTIVE tree, and open account settings
     await tester.tap(find.text('Projects'));
     await tester.pump();
     await tester.enterText(find.byType(TextField).last, '');
@@ -251,18 +240,22 @@ void main() {
     }
     expect(ctrl.snapshot.panes.length, 5);
 
-    // Screen 12 · Accounts & Quotas
+    // One destination for computer accounts and app preferences.
+    expect(find.byTooltip('Settings'), findsNothing);
+    expect(find.text('Accounts'), findsNothing);
+    await tester.tap(find.text('Settings'));
+    await pumpRoute(tester);
+    expect(find.text('FAILOVER ORDER'), findsNothing);
+    expect(find.text('Background keep-alive'), findsOneWidget);
     await tester.tap(find.text('Accounts'));
     await tester.pump();
     expect(find.text('FAILOVER ORDER'), findsOneWidget);
     expect(find.text('claude1'), findsOneWidget);
     expect(find.text('claude2'), findsOneWidget);
 
-    // Screen 13 · Settings + Light Theme switch + Screen 14 Notification Shade Preview
-    await tester.tap(find.byTooltip('Settings').last);
+    await tester.tap(find.text('Accounts'));
     await pumpRoute(tester);
-    expect(find.text('Settings'), findsOneWidget);
-    expect(find.text('Background keep-alive'), findsOneWidget);
+    expect(find.text('FAILOVER ORDER'), findsNothing);
 
     // Switch to Slate Light theme and confirm zero layout errors
     await tester.tap(find.text('Light'));
@@ -270,7 +263,7 @@ void main() {
     expect(ctrl.settings.themeMode, ThemeMode.light);
 
     // Open Screen 14 · Android Notification Shade preview
-    await tester.tap(find.text('Shade preview'));
+    await tester.tap(find.text('Preview'));
     await pumpRoute(tester);
     expect(find.text('Conversations & Alerts'), findsOneWidget);
     expect(find.text('Send real Android test notification'), findsOneWidget);
@@ -372,7 +365,7 @@ void main() {
 
     ctrl.openAlertProject('docs-site');
     await tester.pump();
-    expect(ctrl.tabIndex, 2);
+    expect(ctrl.tabIndex, 1);
     final field = tester.widget<TextField>(find.byType(TextField).last);
     expect(field.controller?.text, 'docs-site');
     expect(find.text('IDLE · 1'), findsOneWidget);
@@ -383,7 +376,7 @@ void main() {
     }
     expect(ctrl.hosts.length, 1);
     await tester.pump();
-    await tester.tap(find.byTooltip('Settings').last);
+    await tester.tap(find.text('Settings').last);
     await pumpRoute(tester);
     await tester.scrollUntilVisible(find.text('Unpair this device').hitTestable(), 200);
     await tester.tap(find.text('Unpair this device'));
