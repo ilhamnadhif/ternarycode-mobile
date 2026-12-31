@@ -7,6 +7,7 @@ import '../models/agent_prompt.dart';
 import '../models/companion_models.dart';
 import '../models/demo_fixtures.dart';
 import '../models/host_models.dart';
+import '../models/project_navigation.dart';
 import '../services/apk_updater.dart';
 import '../services/companion_api.dart';
 import '../services/interactive_prompt_parser.dart';
@@ -55,7 +56,7 @@ class AppController extends ChangeNotifier {
   ApkReleaseInfo? _availableUpdate;
   ApkReleaseInfo? get availableUpdate => _availableUpdate;
 
-  String _appVersion = '0.6.0';
+  String _appVersion = '0.6.1';
   String get appVersion => _appVersion;
 
   bool _bootstrapped = false;
@@ -328,6 +329,7 @@ class AppController extends ChangeNotifier {
       showToast('The request changed. Review the current session.');
       return null;
     }
+    if (actionableResult(pane)) unawaited(markSeen(pane));
     return pane;
   }
 
@@ -335,6 +337,8 @@ class AppController extends ChangeNotifier {
     if (index < 0 || index > 2 || _tabIndex == index) return;
     _fullscreenPaneId = null;
     _tabIndex = index;
+    final pane = selectedPane;
+    if (index == 0 && pane != null && actionableResult(pane)) unawaited(markSeen(pane));
     notifyListeners();
   }
 
@@ -344,10 +348,50 @@ class AppController extends ChangeNotifier {
   }
 
   void focusPane(int paneId) {
+    final pane = _snapshot.panes.where((p) => p.id == paneId).firstOrNull;
+    if (pane == null) return;
+    if (actionableResult(pane)) unawaited(markSeen(pane));
     _fullscreenPaneId = null;
     _selectedPaneId = paneId;
     _tabIndex = 0;
     notifyListeners();
+  }
+
+  bool actionableResult(CompanionPane pane) =>
+      !pane.readOnly && pane.attention == true &&
+      (pane.signal == ProjectSignal.unread || pane.signal == ProjectSignal.failed);
+
+  /// Only acknowledge explicit opens (or "Mark all as read"). The hidden
+  /// Live tab is still mounted, so a rebuild alone must never consume results.
+  Future<void> markSeen(CompanionPane result) async {
+    final epoch = hostEpoch;
+    final host = activeHost;
+    bool sameResult(CompanionPane p) => p.id == result.id &&
+        p.projectId == result.projectId && p.chat?['thread'] == result.chat?['thread'] &&
+        p.status == result.status && p.message == result.message &&
+        p.output == result.output && actionableResult(p);
+    bool current() => _current(epoch) && _phase == ConnectionPhase.connected &&
+        !_appInBackground && _snapshot.panes.any(sameResult);
+    if (host == null || !actionableResult(result) || !current()) return;
+    try {
+      if (!isDemoMode) {
+        final token = await _storage.readToken(host.id);
+        if (token == null || !current()) return;
+        await _api.sendQuickAction(
+          baseUrl: _effectiveBaseUrl(host), token: token,
+          paneId: result.id, action: 'seen',
+        );
+      }
+      if (!current()) return;
+      _snapshot = _snapshot.copyWith(panes: [
+        for (final p in _snapshot.panes) sameResult(p) ? p.copyWith(attention: false) : p,
+      ]);
+      notifyListeners();
+    } on CompanionApiException catch (e) {
+      if (_current(epoch)) _handleActionError(host.id, e);
+    } on Exception {
+      if (_current(epoch)) showToast('Could not mark this result as read.');
+    }
   }
 
   void setProjectQuery(String query) {
@@ -527,7 +571,7 @@ class AppController extends ChangeNotifier {
                 ? 'Mac · ${uri.host}'
                 : (uri.host.isNotEmpty ? uri.host : 'TernaryCode'));
 
-      final hostId = 'host-${DateTime.now().millisecondsSinceEpoch}';
+      final hostId = 'host-${DateTime.now().microsecondsSinceEpoch}';
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       final newHost = PairedHost(
         id: hostId,
@@ -543,10 +587,20 @@ class AppController extends ChangeNotifier {
         lastSeenUnix: now,
       );
 
+      final replaced = _hosts.where((h) => !h.isDemo && h.baseUrl == normalized).toList();
       final paired = [newHost, ..._hosts.where((h) => !h.isDemo && h.baseUrl != normalized)];
       await _storage.writeToken(hostId, result.deviceToken);
       await _storage.saveHosts(paired);
       await _storage.saveActiveHostId(hostId);
+      // Retire only the obsolete local entry after its replacement is durable.
+      for (final old in replaced) {
+        if (old.id == hostId) continue;
+        try {
+          await _storage.deleteToken(old.id);
+        } on PlatformException {
+          // The new pairing has already succeeded.
+        }
+      }
       if (_disposed) return null;
       _resetHostState();
       _hosts = paired;
@@ -813,6 +867,7 @@ class AppController extends ChangeNotifier {
 
   void _applySnapshot(String hostId, CompanionSnapshot rawSnap, {int? latencyMs}) {
     final prev = _snapshot;
+    rawSnap = rawSnap.forNavigation();
 
     // Prune locally tracked shells that desktop has since closed.
     final rawIds = rawSnap.panes.map((p) => p.id).toSet();
@@ -893,6 +948,7 @@ class AppController extends ChangeNotifier {
   void _dispatchTransitionNotifications(CompanionSnapshot prev, CompanionSnapshot next) {
     final hostId = activeHost?.id;
     if (hostId == null || isDemoMode) return;
+    final previous = {for (final p in prev.panes) p.id: p};
     final activeIds = next.panes.map((p) => p.id).toSet();
     _notifiedSignatures.removeWhere((id, _) => !activeIds.contains(id));
 
@@ -902,14 +958,14 @@ class AppController extends ChangeNotifier {
           '${pane.effectiveStatus}|${pane.rateLimit?.fromProfile ?? ''}|${pane.message ?? ''}|${pane.prompt?.id ?? ''}';
       if (_notifiedSignatures[pane.id] == sig) continue;
 
-      final hadPrev = prev.panes.any((p) => p.id == pane.id);
+      final old = previous[pane.id];
       _notifiedSignatures[pane.id] = sig;
-      if (!hadPrev) continue;
+      if (old == null) continue;
 
       final asked = pane.prompt;
       // Once when the agent starts asking (not again for each step of a question being
       // answered, nor while an answer is being sent).
-      final askedBefore = prev.panes.where((p) => p.id == pane.id).firstOrNull?.prompt != null;
+      final askedBefore = old.prompt != null;
       if (asked != null) {
         if (asked.kind != PromptKind.select &&
             !askedBefore &&
@@ -945,7 +1001,7 @@ class AppController extends ChangeNotifier {
           resetsIn: pane.rateLimit!.resetsInLabel,
           nextProfileId: healthy.isNotEmpty ? healthy.first.id : null,
         );
-      } else if (pane.status == 'failed' && _settings.notifFailed) {
+      } else if (pane.signal == ProjectSignal.failed && _settings.notifFailed) {
         _notifications.showFailedAlert(
           hostId: hostId,
           paneId: pane.id,
@@ -1144,7 +1200,7 @@ class AppController extends ChangeNotifier {
           : 'Interrupted (^C)';
       showToast(verb);
     } on CompanionApiException catch (e) {
-      _handleActionError(host.id, e);
+      if (_current(epoch)) _handleActionError(host.id, e);
     }
   }
 
@@ -1547,7 +1603,7 @@ class AppController extends ChangeNotifier {
       );
       if (_current(epoch)) showToast('Requested switch to $profileId');
     } on CompanionApiException catch (e) {
-      _handleActionError(host.id, e);
+      if (_current(epoch)) _handleActionError(host.id, e);
     }
   }
 
@@ -1575,7 +1631,11 @@ class AppController extends ChangeNotifier {
   }) async {
     final epoch = _hostEpoch;
     _triggerHaptic();
-    final targetId = (worktree != null && worktree.id > 0) ? worktree.id : project.id;
+    if (worktree != null && worktree.id <= 0) {
+      showToast('Update desktop to target this worktree.');
+      return;
+    }
+    final targetId = worktree?.id ?? project.id;
     final targetName = worktree != null ? '${project.name} › ${worktree.name}' : project.name;
     final targetBranch = worktree?.branch ?? project.branch;
     final chosenProfile = (profileId != null && profileId.isNotEmpty)
@@ -1586,12 +1646,16 @@ class AppController extends ChangeNotifier {
         ? session.profile
         : null;
     if (!_launchAvailable(targetId, session.agentKey, chosenProfile)) return;
+    if (!session.canResume) {
+      if (_snapshot.panes.any((p) => p.id == session.livePane && p.projectId == targetId)) {
+        focusPane(session.livePane!);
+      } else {
+        showToast('That session is no longer available.');
+      }
+      return;
+    }
 
     if (isDemoMode) {
-      if (session.livePane != null && _snapshot.panes.any((p) => p.id == session.livePane)) {
-        focusPane(session.livePane!);
-        return;
-      }
       final nextId = _snapshot.panes.fold<int>(0, (m, p) => p.id > m ? p.id : m) + 1;
       final label = _agentDisplayLabel(session.agent);
       final newPane = CompanionPane(
@@ -1703,7 +1767,11 @@ class AppController extends ChangeNotifier {
     final epoch = _hostEpoch;
     _triggerHaptic(strong: true);
     final label = _agentDisplayLabel(agent);
-    final targetId = (worktree != null && worktree.id > 0) ? worktree.id : project.id;
+    if (worktree != null && worktree.id <= 0) {
+      showToast('Update desktop to target this worktree.');
+      return;
+    }
+    final targetId = worktree?.id ?? project.id;
     if (!_launchAvailable(targetId, agent, profileId)) return;
     final targetName = worktree != null ? '${project.name} › ${worktree.name}' : project.name;
     final targetBranch = worktree?.branch ?? project.branch;
@@ -1793,7 +1861,13 @@ class AppController extends ChangeNotifier {
     final host = activeHost;
     if (host == null) return;
     final token = await _storage.readToken(host.id);
-    if (token == null || !_current(epoch)) return;
+    if (token == null || !_current(epoch) || !_readyForAction(pane.id)) return;
+    final latest = _snapshot.panes.firstWhere((p) => p.id == pane.id);
+    if (latest.projectId != pane.projectId || latest.chat?['thread'] != pane.chat?['thread'] ||
+        (!pane.busy && latest.busy)) {
+      showToast('This session changed. Review it before closing.');
+      return;
+    }
 
     try {
       await _api.closePane(baseUrl: _effectiveBaseUrl(host), token: token, paneId: pane.id);
@@ -1807,7 +1881,7 @@ class AppController extends ChangeNotifier {
       showToast('Closed ${pane.label} in ${pane.projectName}');
       notifyListeners();
     } on CompanionApiException catch (e) {
-      _handleActionError(host.id, e);
+      if (_current(epoch)) _handleActionError(host.id, e);
     }
   }
 

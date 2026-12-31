@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
+import 'models/companion_models.dart';
 import 'screens/live_screen.dart';
 import 'screens/manual_pair_screen.dart';
 import 'screens/notification_preview_screen.dart';
@@ -232,7 +233,7 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
         final snap = controller.snapshot;
         final urgent = snap.urgentSessionCount;
         final updateAvailable = controller.availableUpdate?.hasUpdate ?? false;
-        final hasErr = snap.panes.any((p) => p.status == 'failed');
+        final hasErr = snap.panes.any((p) => p.signal == ProjectSignal.failed);
 
         final fullscreen = controller.fullscreenPaneId != null;
         final ime = MediaQuery.viewInsetsOf(context).bottom > 0;

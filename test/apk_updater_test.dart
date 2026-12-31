@@ -37,6 +37,22 @@ void main() {
       );
     });
 
+    test('never installs the wrong ABI when a universal build is unavailable', () {
+      final assets = [{'name': 'mobile-x86_64.apk'}, {'name': 'mobile-arm64-v8a.apk'}];
+      expect(ApkUpdater.pickBestApkAsset(assets, 'x86'), isNull);
+      expect(ApkUpdater.pickBestApkAsset(assets, 'riscv64'), isNull);
+      expect(ApkUpdater.pickBestApkAsset(assets, 'x86_64'), assets.first);
+    });
+
+    test('requires a checksum manifest before downloading', () async {
+      final updater = ApkUpdater();
+      addTearDown(updater.dispose);
+      const release = ApkReleaseInfo(currentVersion: '0.6.0', latestVersion: '0.6.1',
+          hasUpdate: true, assetName: 'mobile.apk', apkDownloadUrl: 'https://example.invalid/mobile.apk',
+          releaseUrl: 'https://example.invalid/');
+      await expectLater(updater.downloadAndVerify(release), throwsA(isA<ApkUpdateException>()));
+    });
+
     test('parses SHA256SUMS.txt format cleanly', () {
       final digest = sha256.convert(utf8.encode('fake-apk-bytes')).toString();
       final body = '$digest  ternarycode-mobile-v0.2.0-arm64-v8a.apk\n'

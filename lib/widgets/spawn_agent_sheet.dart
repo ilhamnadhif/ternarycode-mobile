@@ -68,9 +68,7 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
   void initState() {
     super.initState();
     _hostEpoch = widget.controller.hostEpoch;
-    _selectedWorktreeId = (widget.initialWorktree != null && widget.initialWorktree!.id > 0)
-        ? widget.initialWorktree!.id
-        : null;
+    _selectedWorktreeId = widget.initialWorktree?.id;
     // Ask desktop to scan fresh historical sessions for this project + worktrees.
     unawaited(widget.controller.refreshProjectSessions(widget.project.id));
   }
@@ -86,7 +84,7 @@ class _SpawnAgentBodyState extends State<_SpawnAgentBody> {
   }
 
   CompanionWorktree? _liveWorktree(CompanionProject project) {
-    if (_selectedWorktreeId == null) return null;
+    if (_selectedWorktreeId == null || _selectedWorktreeId! <= 0) return null;
     for (final w in project.worktrees) {
       if (w.id == _selectedWorktreeId) return w;
     }

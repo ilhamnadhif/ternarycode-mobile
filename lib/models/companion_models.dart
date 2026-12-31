@@ -98,6 +98,7 @@ class CompanionSnapshot {
 
 class CompanionProject {
   const CompanionProject({
+    this.active = false,
     required this.id,
     required this.name,
     this.branch,
@@ -110,9 +111,11 @@ class CompanionProject {
   final String? branch;
   final List<CompanionSession> sessions;
   final List<CompanionWorktree> worktrees;
+  final bool active;
 
   factory CompanionProject.fromJson(Map<String, dynamic> json) {
     return CompanionProject(
+      active: json['active'] == true,
       id: (json['id'] as num?)?.toInt() ?? 0,
       name: (json['name'] as String?) ?? 'project',
       branch: json['branch'] as String?,
@@ -226,6 +229,18 @@ class PaneHistory {
       );
 }
 
+enum ProjectSignal {
+  running('Running', 'running', 2),
+  unread('Unread', 'done', 3),
+  waiting('Needs input', 'needs_input', 0),
+  failed('Failed', 'failed', 1);
+
+  const ProjectSignal(this.label, this.status, this.priority);
+  final String label;
+  final String status;
+  final int priority;
+}
+
 class CompanionPane {
   const CompanionPane({
     required this.id,
@@ -251,6 +266,7 @@ class CompanionPane {
     this.chat,
     this.readOnly = false,
     this.parentPane,
+    this.attention,
   });
 
   final int id;
@@ -283,6 +299,10 @@ class CompanionPane {
   final bool readOnly;
   final int? parentPane;
 
+  /// Desktop tracker flag. Older desktops omit it, so completion alone is
+  /// never proof of an unread result.
+  final bool? attention;
+
   factory CompanionPane.fromJson(Map<String, dynamic> json) {
     return CompanionPane(
       id: (json['id'] as num?)?.toInt() ?? 0,
@@ -312,6 +332,7 @@ class CompanionPane {
       chat: json['chat'] is Map<String,dynamic> ? json['chat'] as Map<String,dynamic> : null,
       readOnly: json['read_only'] == true,
       parentPane: (json['parent_pane'] as num?)?.toInt(),
+      attention: json['attention'] as bool?,
       activity: json['activity'] is Map<String, dynamic>
           ? AgentActivity.fromJson(json['activity'] as Map<String, dynamic>)
           : null,
@@ -319,6 +340,8 @@ class CompanionPane {
   }
 
   CompanionPane copyWith({
+    bool? attention,
+    Map<String, dynamic>? chat,
     String? profile,
     String? status,
     String? statusLabel,
@@ -352,7 +375,8 @@ class CompanionPane {
       agent: agent,
       prompt: clearPrompt ? null : (prompt ?? this.prompt),
       activity: activity ?? this.activity,
-      chat: chat,
+      chat: chat ?? this.chat,
+      attention: attention ?? this.attention,
       readOnly: readOnly,
       parentPane: parentPane,
     );
@@ -396,7 +420,17 @@ class CompanionPane {
   String get agentKey =>
       AgentTile.normalizeAgent(agent ?? provider ?? label);
 
-  bool get isUrgent => effectiveStatus == 'needs_input' || status == 'failed' || rateLimit != null;
+  ProjectSignal? get signal => switch (effectiveStatus) {
+    'needs_input' || 'rate_limited' => ProjectSignal.waiting,
+    'running' => ProjectSignal.running,
+    'done' when attention == true => ProjectSignal.unread,
+    'failed' when attention != false => ProjectSignal.failed,
+    _ => null,
+  };
+
+  bool get busy => signal == ProjectSignal.running || signal == ProjectSignal.waiting || status == 'running';
+
+  bool get isUrgent => signal == ProjectSignal.waiting || signal == ProjectSignal.failed;
 
   // Wrapped agents require an explicit prompt ID, never a generic Yes keystroke.
   bool get canAnswerLegacyApproval =>
@@ -413,6 +447,7 @@ class CompanionPane {
     final isShell =
         (provider == null || provider!.isEmpty) && agentKey == 'shell';
     return isShell &&
+        chat == null && prompt == null &&
         rateLimit == null &&
         status == 'idle' &&
         !remoteOpened;

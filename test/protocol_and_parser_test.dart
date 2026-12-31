@@ -36,6 +36,12 @@ void main() {
 
     test('rejects invalid or missing code URLs', () {
       expect(ParsedPairingQr.tryParse(''), isNull);
+      expect(ParsedPairingQr.tryParse('http:///?pair=ABCD'), isNull);
+      expect(ParsedPairingQr.tryParse('https://name:pass@host/?pair=ABCD'), isNull);
+      expect(ParsedPairingQr.tryParse('ternarycode://pair?url=http://host&token=x'), isNull);
+      expect(ParsedPairingQr.normalizeBaseUrl('host:7890/?pair=ABCD'), isNull);
+      expect(ParsedPairingQr.normalizeBaseUrl('host:7890/#fragment'), isNull);
+      expect(ParsedPairingQr.normalizeBaseUrl('http://host:65536'), isNull);
       expect(ParsedPairingQr.tryParse('not-a-url'), isNull);
       expect(ParsedPairingQr.tryParse('http://192.168.1.5:7890/'), isNull);
       expect(ParsedPairingQr.tryParse('http://192.168.1.5:7890/?pair=ab'), isNull);

@@ -83,7 +83,7 @@ class ApkUpdater {
       final abi = await _channel.invokeMethod<String>('getPrimaryAbi');
       if (abi != null && abi.isNotEmpty) return abi;
     } catch (_) {}
-    return 'arm64-v8a';
+    return 'universal';
   }
 
   /// Checks GitHub Releases `/latest` and selects the best APK matching the phone's ABI.
@@ -166,7 +166,7 @@ class ApkUpdater {
     String? checksumsUrl;
     for (final a in assets) {
       final name = ((a['name'] as String?) ?? '').toLowerCase();
-      if (name.contains('sha256') && name.endsWith('.txt')) {
+      if (name == 'sha256sums.txt') {
         checksumsUrl = a['browser_download_url'] as String?;
         break;
       }
@@ -190,8 +190,24 @@ class ApkUpdater {
     );
   }
 
-  /// Downloads the release APK with streaming progress and optional SHA-256 verification.
+  bool _downloading = false;
+
+  /// Keep two sheets from deleting or overwriting each other's partial APK.
   Future<File> downloadAndVerify(
+    ApkReleaseInfo release, {
+    void Function(ApkDownloadProgress progress)? onProgress,
+    Directory? targetDir,
+  }) async {
+    if (_downloading) throw const ApkUpdateException('An update is already downloading.');
+    _downloading = true;
+    try {
+      return await _download(release, onProgress: onProgress, targetDir: targetDir);
+    } finally {
+      _downloading = false;
+    }
+  }
+
+  Future<File> _download(
     ApkReleaseInfo release, {
     void Function(ApkDownloadProgress progress)? onProgress,
     Directory? targetDir,
@@ -203,6 +219,11 @@ class ApkUpdater {
       );
     }
 
+    final checksums = release.checksumsUrl;
+    final asset = release.assetName;
+    if (checksums == null || checksums.isEmpty || asset == null || !asset.endsWith('.apk')) {
+      throw const ApkUpdateException('Release checksums unavailable. Try again later.');
+    }
     final baseDir = targetDir ?? await getTemporaryDirectory();
     final updatesDir = Directory('${baseDir.path}/updates');
     await updatesDir.create(recursive: true);
@@ -216,7 +237,7 @@ class ApkUpdater {
       }
     }
 
-    final safeName = (release.assetName ?? 'ternarycode-${release.latestVersion}.apk')
+    final safeName = asset
         .replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
     final file = File('${updatesDir.path}/$safeName');
 
@@ -230,6 +251,7 @@ class ApkUpdater {
     }
 
     if (streamed.statusCode != 200) {
+      await streamed.stream.listen(null).cancel();
       throw ApkUpdateException(
         'Download rejected (HTTP ${streamed.statusCode}).',
       );
@@ -243,7 +265,7 @@ class ApkUpdater {
     final shaSink = sha256.startChunkedConversion(digestCapture);
 
     try {
-      await for (final chunk in streamed.stream) {
+      await for (final chunk in streamed.stream.timeout(const Duration(seconds: 30))) {
         sink.add(chunk);
         shaSink.add(chunk);
         received += chunk.length;
@@ -262,30 +284,19 @@ class ApkUpdater {
       throw ApkUpdateException('Download interrupted: $e');
     }
 
-    // Verify SHA-256 checksum if SHA256SUMS.txt is published on the release.
-    if (release.checksumsUrl != null && release.assetName != null) {
-      onProgress?.call(ApkDownloadProgress(
-        receivedBytes: received,
-        totalBytes: total,
-        stage: 'verifying',
-      ));
-      final actualHash = digestCapture.digest.toString().toLowerCase();
-      final expectedHash = await _fetchExpectedSha256(
-        release.checksumsUrl!,
-        release.assetName!,
-      );
-      if (expectedHash == null) {
-        if (await file.exists()) await file.delete();
-        throw const ApkUpdateException(
-          'Could not verify SHA-256 checksum for this APK — please retry.',
-        );
-      }
-      if (expectedHash != actualHash) {
-        if (await file.exists()) await file.delete();
-        throw const ApkUpdateException(
-          'SHA-256 checksum mismatch — download corrupted. Please retry.',
-        );
-      }
+    onProgress?.call(ApkDownloadProgress(
+      receivedBytes: received,
+      totalBytes: total,
+      stage: 'verifying',
+    ));
+    final actualHash = digestCapture.digest.toString().toLowerCase();
+    final expectedHash = await _fetchExpectedSha256(checksums, asset);
+    if (expectedHash != actualHash || received == 0 ||
+        (release.apkSizeBytes != null && received != release.apkSizeBytes)) {
+      if (await file.exists()) await file.delete();
+      throw ApkUpdateException(expectedHash == null
+          ? 'Could not verify the APK checksum. Please retry.'
+          : 'APK size or SHA-256 mismatch. Please retry.');
     }
 
     return file;
@@ -335,20 +346,21 @@ class ApkUpdater {
     if (apks.isEmpty) return null;
 
     final lowerAbi = abi.toLowerCase();
+    final suffix = RegExp('(?:^|[-_.])${RegExp.escape(lowerAbi)}\\.apk\$');
     for (final a in apks) {
       final name = ((a['name'] as String?) ?? '').toLowerCase();
-      if (name.contains(lowerAbi)) return a;
+      if (lowerAbi.isNotEmpty && suffix.hasMatch(name)) return a;
     }
     // Fallback to universal APK (no arch tag in filename)
     for (final a in apks) {
       final name = ((a['name'] as String?) ?? '').toLowerCase();
       if (!name.contains('arm64') &&
           !name.contains('armeabi') &&
-          !name.contains('x86')) {
+          !name.contains('x86') && !name.contains('riscv')) {
         return a;
       }
     }
-    return apks.first;
+    return null;
   }
 
   static String? parseSha256ForAsset(String body, String assetName) {

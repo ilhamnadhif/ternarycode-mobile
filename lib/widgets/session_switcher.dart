@@ -226,6 +226,7 @@ class _SessionSwitcherState extends State<SessionSwitcher> {
                       p.provider,
                       p.activity?.model,
                       p.effectiveStatusLabel,
+                      p.signal?.label,
                     ].whereType<String>().any((s) => s.toLowerCase().contains(query));
               }).toList();
               return CustomScrollView(
@@ -343,7 +344,7 @@ class _SessionSwitcherState extends State<SessionSwitcher> {
                                         const SizedBox(height: 4),
                                         Text(
                                           [
-                                            p.effectiveStatusLabel,
+                                            p.signal == ProjectSignal.unread ? 'Unread' : p.effectiveStatusLabel,
                                             ?p.profile,
                                             ?p.activity?.model,
                                             ?p.branch,

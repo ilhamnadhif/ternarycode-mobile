@@ -325,6 +325,7 @@ class CompanionApi {
     required String baseUrl,
     required String token,
     void Function()? onKeepAlive,
+    Duration connectTimeout = _timeout,
     Duration watchdogTimeout = const Duration(seconds: 65),
   }) {
     late StreamController<CompanionSnapshot> controller;
@@ -375,10 +376,18 @@ class CompanionApi {
                   ? 'ws://${clean.substring(7)}'
                   : 'wss://$clean';
           final wsUri = '$wsBase/api/ws';
-          socket = await WebSocket.connect(
+          // Future.timeout stops waiting, but the upgrade can still succeed.
+          // Close a late socket even if its stream has already been cancelled.
+          final connecting = WebSocket.connect(
             wsUri,
             headers: {'Authorization': 'Bearer $token'},
-          ).timeout(_timeout);
+          );
+          socket = await connecting.timeout(connectTimeout, onTimeout: () {
+            unawaited(connecting.then<void>((lateSocket) async {
+              await lateSocket.close();
+            }).catchError((Object _) {}));
+            throw TimeoutException('Relay connection timed out', connectTimeout);
+          });
 
           if (closed) {
             cleanup();

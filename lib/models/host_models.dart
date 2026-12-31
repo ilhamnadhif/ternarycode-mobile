@@ -161,7 +161,10 @@ class ParsedPairingQr {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return null;
     final uri = Uri.tryParse(trimmed);
-    if (uri == null || !uri.hasScheme) return null;
+    if (uri == null || !uri.hasScheme || uri.userInfo.isNotEmpty ||
+        uri.host.isEmpty || uri.port > 65535) {
+      return null;
+    }
 
     final rawLan = uri.queryParameters['lan'];
     final lanUrl =
@@ -171,7 +174,7 @@ class ParsedPairingQr {
       final target = uri.queryParameters['url'] ?? '';
       final code =
           uri.queryParameters['pair'] ?? uri.queryParameters['token'] ?? '';
-      if (target.isEmpty || code.isEmpty) return null;
+      if (uri.host != 'pair' || target.isEmpty || code.trim().length < 4) return null;
       final normalized = normalizeBaseUrl(target);
       if (normalized == null) return null;
       final parsedTarget = Uri.tryParse(normalized);
@@ -183,14 +186,13 @@ class ParsedPairingQr {
       );
     }
 
-    if (uri.scheme != 'http' && uri.scheme != 'https') return null;
+    if ((uri.scheme != 'http' && uri.scheme != 'https') || uri.port <= 0) return null;
     final code =
         uri.queryParameters['pair'] ?? uri.queryParameters['token'] ?? '';
     if (code.trim().length < 4) return null;
 
     final base = Uri(
       scheme: uri.scheme,
-      userInfo: uri.userInfo,
       host: uri.host,
       port: uri.hasPort ? uri.port : null,
       path: uri.path == '/' ? '' : uri.path.replaceAll(RegExp(r'/+$'), ''),
@@ -213,7 +215,8 @@ class ParsedPairingQr {
     final uri = Uri.tryParse(s);
     if (uri == null ||
         (uri.scheme != 'http' && uri.scheme != 'https') ||
-        uri.host.isEmpty) {
+        uri.host.isEmpty || uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment ||
+        uri.port <= 0 || uri.port > 65535) {
       return null;
     }
     return s.replaceAll(RegExp(r'/+$'), '');

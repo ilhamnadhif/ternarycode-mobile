@@ -57,6 +57,7 @@ class _ApkUpdateSheetBodyState extends State<_ApkUpdateSheetBody> {
     if (_busy) return;
     setState(() {
       _busy = true;
+      _progress = null;
       _error = null;
       _needsInstallPermission = false;
     });
@@ -166,17 +167,24 @@ class _ApkUpdateSheetBodyState extends State<_ApkUpdateSheetBody> {
             Row(
               children: [
                 Expanded(
-                  child: Text(
-                    r.hasUpdate ? 'Update available' : 'TernaryCode Mobile',
-                    style: SlateTypography.title(c, size: 16),
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      Text(
+                        r.hasUpdate ? 'Update available' : 'TernaryCode Mobile',
+                        style: SlateTypography.title(c, size: 16),
+                      ),
+                      Text(
+                        r.hasUpdate
+                            ? 'v${r.currentVersion} → v${r.latestVersion}'
+                            : 'v${r.currentVersion}',
+                        style: SlateTypography.data(c, color: r.hasUpdate ? c.accentText : c.done),
+                      ),
+                    ],
                   ),
-                ),
-                SlateTag(
-                  label: r.hasUpdate
-                      ? 'v${r.currentVersion} -> v${r.latestVersion}'
-                      : 'v${r.currentVersion}',
-                  fg: r.hasUpdate ? c.accentText : c.done,
-                  bg: r.hasUpdate ? c.accentTint : c.doneTint,
                 ),
                 const SizedBox(width: 8),
                 SlateIconButton(
@@ -220,7 +228,10 @@ class _ApkUpdateSheetBodyState extends State<_ApkUpdateSheetBody> {
                     [
                       ?r.matchedAbi,
                       ?sizeStr,
-                      if (r.checksumsUrl != null) 'SHA-256 verified',
+                      if (_downloadedFile != null)
+                        'SHA-256 verified'
+                      else if (r.hasUpdate && r.checksumsUrl == null)
+                        'Waiting for release checksums',
                     ].join(' · '),
                     style: SlateTypography.data(c),
                   ),
@@ -244,22 +255,23 @@ class _ApkUpdateSheetBodyState extends State<_ApkUpdateSheetBody> {
               ),
             ),
 
-            if (_progress != null) ...[
+            if (_busy && _progress != null) ...[
               const SizedBox(height: 12),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: 8,
                     children: [
                       Text(
                         _progress!.stage == 'verifying'
-                            ? 'Verifying SHA-256 signature…'
+                            ? 'Verifying SHA-256 checksum…'
                             : _progress!.stage == 'installing'
                             ? 'Launching Android installer…'
                             : 'Downloading APK…',
                         style: SlateTypography.data(c, color: c.text2),
                       ),
-                      const Spacer(),
                       if (_progress!.fraction != null)
                         Text(
                           '${(_progress!.fraction! * 100).round()}% · ${_formatBytes(_progress!.receivedBytes)}',
@@ -303,7 +315,7 @@ class _ApkUpdateSheetBodyState extends State<_ApkUpdateSheetBody> {
             ],
 
             const SizedBox(height: 14),
-            if (r.hasUpdate && r.apkDownloadUrl != null) ...[
+            if (r.hasUpdate && r.apkDownloadUrl != null && r.checksumsUrl != null) ...[
               SlateButton(
                 label: _downloadedFile != null
                     ? 'Install v${r.latestVersion} APK'

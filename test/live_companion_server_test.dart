@@ -277,6 +277,85 @@ void main() {
     await server.close(force: true);
   });
 
+  test('a relay socket that finishes connecting after timeout is closed', () async {
+    final relay = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final allowUpgrade = Completer<void>();
+    final disconnected = Completer<void>();
+    final api = CompanionApi();
+    addTearDown(api.dispose);
+    addTearDown(() async {
+      if (!allowUpgrade.isCompleted) allowUpgrade.complete();
+      await relay.close(force: true);
+    });
+    relay.listen((request) async {
+      await allowUpgrade.future;
+      final socket = await WebSocketTransformer.upgrade(request);
+      socket.listen((_) {}, onDone: () => disconnected.complete());
+    });
+    final stream = api.subscribeRelayWebSocket(
+      baseUrl: 'http://127.0.0.1:${relay.port}',
+      token: 'test',
+      connectTimeout: const Duration(milliseconds: 150),
+    );
+    await expectLater(stream.first, throwsA(isA<CompanionApiException>()));
+    allowUpgrade.complete();
+    await disconnected.future.timeout(const Duration(seconds: 3));
+  });
+
+  test('opening an unread result sends only seen, stale results cannot consume a new request', () async {
+    final ctrl = AppController(api: CompanionApi(), storage: InMemoryStorageService(),
+        notifications: NoopNotificationService());
+    addTearDown(ctrl.dispose);
+    await ctrl.init();
+    currentSnapshot['panes'] = [
+      {'id': 1, 'project_id': 1, 'status': 'done', 'attention': true, 'label': 'Codex',
+       'chat': {'thread': 'A', 'agents': [{'key': 'worker-92', 'branch': 'tc/feat-checkout'}]}},
+      {'id': 92, 'project_id': 101, 'parent_project_id': 1, 'parent_pane': 1,
+       'read_only': true, 'status': 'running', 'label': 'Worker'},
+    ];
+    expect(await ctrl.pairHost(rawUrl: baseUrl, code: expectedPairCode, deviceName: 'Test phone'), isNull);
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 15));
+      }
+      expect(done(), isTrue);
+    }
+    await until(() => sseSinks.isNotEmpty);
+    final original = ctrl.snapshot.panes.single;
+    expect(original.attention, isTrue);
+    expect(ctrl.snapshot.projects.single.worktrees.single.sessions.single.id, 'sess-wt-99');
+    ctrl.setTab(1);
+    expect(receivedActions, isEmpty);
+    ctrl.focusPane(1);
+    await until(() => ctrl.snapshot.panes.single.attention == false);
+    expect(receivedActions.single['path'], '/api/pane/1/input');
+    expect(receivedActions.single['body'], {'action': 'seen'});
+    pushSse({...currentSnapshot, 'panes': [
+      {'id': 1, 'project_id': 1, 'status': 'needs_input', 'attention': true, 'label': 'Codex'},
+    ]});
+    await until(() => ctrl.snapshot.panes.single.status == 'needs_input');
+    await ctrl.markSeen(original);
+    expect(receivedActions, hasLength(1));
+    expect(ctrl.snapshot.panes.single.attention, isTrue);
+  });
+
+  test('pairing the same computer again retires the previous local credential', () async {
+    final storage = InMemoryStorageService();
+    final ctrl = AppController(api: CompanionApi(), storage: storage,
+        notifications: NoopNotificationService());
+    addTearDown(ctrl.dispose);
+    await ctrl.init();
+    Future<void> pair() async {
+      expect(await ctrl.pairHost(rawUrl: baseUrl, code: expectedPairCode, deviceName: 'Phone'), isNull);
+    }
+    await pair();
+    final original = ctrl.activeHost!.id;
+    await pair();
+    expect(ctrl.hosts, hasLength(1));
+    expect(await storage.readToken(original), isNull);
+    expect(await storage.readToken(ctrl.activeHost!.id), isNotNull);
+  });
+
   test('pairs, streams SSE updates, dispatches notifications & commands, and detects 401 revocation', () async {
     final storage = InMemoryStorageService();
     final notifications = NoopNotificationService();

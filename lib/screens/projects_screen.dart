@@ -9,14 +9,7 @@ import '../theme/slate_tokens.dart';
 import '../widgets/slate_widgets.dart';
 import '../widgets/spawn_agent_sheet.dart';
 
-/// Screen 11 · Desktop-matched Projects & Worktrees tree.
-///
-/// Mirrors TernaryCode desktop's left sidebar:
-/// 1. `ACTIVE` section — projects with live agents (grouped by project → nested
-///    worktrees → live agent panes with task title, status pill, and close `×`).
-/// 2. `IDLE` section — compact 1-line project rows (+ nested worktrees if any)
-///    with zero inline session clutter; tapping any project or `+` opens the
-///    New / Resume Agent popup with per-agent session history.
+/// The tree keeps desktop order. Only the shortcuts group sessions by activity.
 class ProjectsScreen extends StatefulWidget {
   const ProjectsScreen({
     super.key,
@@ -35,6 +28,8 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
   late final TextEditingController _searchCtrl;
   bool _activeCollapsed = false;
   bool _idleCollapsed = false;
+  final _folded = <int>{};
+  final _scroll = ScrollController();
 
   @override
   void initState() {
@@ -44,6 +39,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
 
   @override
   void dispose() {
+    _scroll.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -65,7 +61,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     BuildContext context,
     CompanionPane pane,
   ) async {
-    final busy = pane.status == 'running' || pane.status == 'needs_input' || pane.prompt != null;
+    final busy = pane.busy;
     final epoch = widget.controller.hostEpoch;
     if (!busy) {
       await widget.controller.closePane(pane);
@@ -100,8 +96,10 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
             onPressed: () => Navigator.of(dlgCtx).pop(true),
             child: Text(
               'Close',
-              style: SlateTypography.body(c, weight: FontWeight.w600)
-                  .copyWith(color: c.failed),
+              style: SlateTypography.body(
+                c,
+                weight: FontWeight.w600,
+              ).copyWith(color: c.failed),
             ),
           ),
         ],
@@ -129,7 +127,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     }
 
     final directPanes = <int, List<CompanionPane>>{};
-    final worktreePanes = <int, Map<String, List<CompanionPane>>>{};
+    final worktreePanes = <int, Map<(int, String), List<CompanionPane>>>{};
     final orphanNodes = <int, _ActiveProjectNode>{};
 
     for (final pane in snap.panes) {
@@ -140,12 +138,8 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       if (pane.parentProjectId != null) {
         parent = byId[pane.parentProjectId!];
         if (parent != null) {
-          for (final w in parent.worktrees) {
-            if (w.id == pane.projectId) {
-              wt = w;
-              break;
-            }
-          }
+          final known = worktreeParentById[pane.projectId];
+          if (known?.$1.id == parent.id) wt = known?.$2;
           if (wt == null && pane.projectName.contains(' › ')) {
             final suffix = pane.projectName.split(' › ').last.trim();
             for (final w in parent.worktrees) {
@@ -195,7 +189,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
         if (wt != null) {
           worktreePanes
               .putIfAbsent(parent.id, () => {})
-              .putIfAbsent(wt.name, () => [])
+              .putIfAbsent((wt.id, wt.name), () => [])
               .add(pane);
         } else {
           directPanes.putIfAbsent(parent.id, () => []).add(pane);
@@ -221,6 +215,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       if (query.isEmpty) return true;
       return p.projectName.toLowerCase().contains(query) ||
           p.label.toLowerCase().contains(query) ||
+          (p.signal?.label.toLowerCase().contains(query) ?? false) ||
           (p.activity?.model?.toLowerCase().contains(query) ?? false) ||
           (p.provider?.toLowerCase().contains(query) ?? false) ||
           (p.task?.toLowerCase().contains(query) ?? false) ||
@@ -241,10 +236,12 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       return pr.name.toLowerCase().contains(query) ||
           (pr.branch?.toLowerCase().contains(query) ?? false) ||
           pr.sessions.any((s) => s.title.toLowerCase().contains(query)) ||
-          pr.worktrees.any((w) =>
-              w.name.toLowerCase().contains(query) ||
-              w.branch.toLowerCase().contains(query) ||
-              w.sessions.any((s) => s.title.toLowerCase().contains(query)));
+          pr.worktrees.any(
+            (w) =>
+                w.name.toLowerCase().contains(query) ||
+                w.branch.toLowerCase().contains(query) ||
+                w.sessions.any((s) => s.title.toLowerCase().contains(query)),
+          );
     }
 
     final activeNodes = <_ActiveProjectNode>[];
@@ -252,56 +249,60 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
 
     for (final pr in snap.projects) {
       final rootPanes = directPanes[pr.id] ?? const <CompanionPane>[];
-      final wtPaneMap = worktreePanes[pr.id] ?? const <String, List<CompanionPane>>{};
+      final wtPaneMap =
+          worktreePanes[pr.id] ?? const <(int, String), List<CompanionPane>>{};
       final hasAnyLive =
           rootPanes.isNotEmpty || wtPaneMap.values.any((l) => l.isNotEmpty);
 
-      if (hasAnyLive) {
+      if (hasAnyLive || pr.active) {
         final selfMatch = projectMatches(pr);
-        final filteredDirect =
-            selfMatch ? rootPanes : rootPanes.where(paneMatches).toList();
+        final filteredDirect = selfMatch
+            ? rootPanes
+            : rootPanes.where(paneMatches).toList();
 
         // Build worktree entries: known project worktrees + any fallback synthetic ones.
-        final seenWtNames = <String>{};
+        final seenTrees = <(int, String)>{};
         final wtNodes = <_WorktreeNode>[];
         for (final wt in pr.worktrees) {
-          seenWtNames.add(wt.name);
-          final panes = wtPaneMap[wt.name] ?? const <CompanionPane>[];
+          seenTrees.add((wt.id, wt.name));
+          final panes = wtPaneMap[(wt.id, wt.name)] ?? const <CompanionPane>[];
           if (query.isEmpty || selfMatch || worktreeMatches(wt, panes)) {
-            wtNodes.add(_WorktreeNode(
-              worktree: wt,
-              panes: selfMatch ? panes : panes.where(paneMatches).toList(),
-            ));
+            wtNodes.add(
+              _WorktreeNode(
+                worktree: wt,
+                panes: selfMatch ? panes : panes.where(paneMatches).toList(),
+              ),
+            );
           }
         }
         for (final entry in wtPaneMap.entries) {
-          if (seenWtNames.contains(entry.key)) continue;
+          if (seenTrees.contains(entry.key)) continue;
           final panes = entry.value;
           final wt = CompanionWorktree(
             id: panes.first.projectId,
-            name: entry.key,
+            name: entry.key.$2,
             branch: panes.first.branch ?? '',
             status: panes.first.effectiveStatus,
           );
           if (query.isEmpty || selfMatch || worktreeMatches(wt, panes)) {
-            wtNodes.add(_WorktreeNode(
-              worktree: wt,
-              panes: selfMatch ? panes : panes.where(paneMatches).toList(),
-            ));
+            wtNodes.add(
+              _WorktreeNode(
+                worktree: wt,
+                panes: selfMatch ? panes : panes.where(paneMatches).toList(),
+              ),
+            );
           }
         }
-        // Active worktrees (with running/open panes) appear first.
-        wtNodes.sort((a, b) => (b.panes.isNotEmpty ? 1 : 0)
-            .compareTo(a.panes.isNotEmpty ? 1 : 0));
-
         if (selfMatch ||
             filteredDirect.isNotEmpty ||
             wtNodes.any((w) => w.panes.isNotEmpty)) {
-          activeNodes.add(_ActiveProjectNode(
-            project: pr,
-            directPanes: filteredDirect,
-            worktrees: wtNodes,
-          ));
+          activeNodes.add(
+            _ActiveProjectNode(
+              project: pr,
+              directPanes: filteredDirect,
+              worktrees: wtNodes,
+            ),
+          );
         }
       } else if (projectMatches(pr)) {
         idleProjects.add(pr);
@@ -309,7 +310,8 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     }
 
     for (final orphan in orphanNodes.values) {
-      final matches = query.isEmpty ||
+      final matches =
+          query.isEmpty ||
           orphan.project.name.toLowerCase().contains(query) ||
           orphan.directPanes.any(paneMatches);
       if (matches) {
@@ -317,46 +319,37 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       }
     }
 
-    // Sort active projects by highest urgency (Needs input / Rate limit / Running / Done / Idle).
-    int paneRank(CompanionPane p) {
-      if (p.rateLimit != null) return 0;
-      switch (p.effectiveStatus) {
-        case 'needs_input':
-          return 1;
-        case 'failed':
-          return 2;
-        case 'running':
-          return 3;
-        case 'done':
-          return 4;
-        case 'active':
-          return 5;
-        default:
-          return 6;
-      }
+    return _ProjectTree(activeNodes: activeNodes, idleProjects: idleProjects);
+  }
+
+  void _open(int id) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    widget.controller.focusPane(id);
+  }
+
+  void _activity(ProjectSignal kind) {
+    final ctrl = widget.controller;
+    final epoch = ctrl.hostEpoch;
+    final initial = ctrl.snapshot.panes.where((p) => p.signal == kind);
+    if (initial.isEmpty) return;
+    if (initial.length == 1) {
+      _open(initial.first.id);
+      return;
     }
-
-    activeNodes.sort((a, b) {
-      final aRank = a.allPanes.map(paneRank).fold<int>(9, (m, r) => r < m ? r : m);
-      final bRank = b.allPanes.map(paneRank).fold<int>(9, (m, r) => r < m ? r : m);
-      if (aRank != bRank) return aRank.compareTo(bRank);
-      return a.project.name.toLowerCase().compareTo(b.project.name.toLowerCase());
-    });
-
-    final totalLivePanes =
-        activeNodes.fold<int>(0, (sum, n) => sum + n.allPanes.length);
-    final finishedPanes = activeNodes.fold<int>(
-      0,
-      (sum, n) =>
-          sum + n.allPanes.where((p) => p.status == 'done').length,
+    FocusManager.instance.primaryFocus?.unfocus();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: context.slate.overlay,
+      builder: (context) =>
+          _ActivityList(controller: ctrl, epoch: epoch, kind: kind),
     );
+  }
 
-    return _ProjectTree(
-      activeNodes: activeNodes,
-      idleProjects: idleProjects,
-      totalLivePanes: totalLivePanes,
-      finishedPanes: finishedPanes,
-    );
+  void _filter(String text) {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    widget.controller.setProjectQuery(text);
   }
 
   @override
@@ -375,167 +368,145 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     final selectedPaneId = ctrl.selectedPane?.id;
 
     final tree = _buildTree(snap, query);
+    final active = tree.activeNodes;
+    final idle = tree.idleProjects;
+    final searching = query.isNotEmpty;
+    final counts = <ProjectSignal, int>{};
+    for (final pane in snap.panes) {
+      final signal = pane.signal;
+      if (signal != null) counts[signal] = (counts[signal] ?? 0) + 1;
+    }
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SlateTopHeader(
-            title: 'Projects',
-            hostName: host?.name ?? 'No host',
-            hostOnline: ctrl.phase == ConnectionPhase.connected,
-            hostReconnecting: ctrl.phase == ConnectionPhase.connecting ||
-                ctrl.phase == ConnectionPhase.reconnecting,
-            onTapHost: widget.onOpenHosts,
-          ),
-          const SizedBox(height: 12),
-          SlateTextField(
-            controller: _searchCtrl,
-            hint: 'Filter projects, worktrees & agents…',
-            prefixIcon: PhosphorIconsRegular.magnifyingGlass,
-            suffixIcon: ctrl.projectQuery.isEmpty
-                ? null
-                : GestureDetector(
-                    onTap: () {
-                      _searchCtrl.clear();
-                      ctrl.setProjectQuery('');
-                    },
-                    behavior: HitTestBehavior.opaque,
-                    child: Icon(
-                      PhosphorIconsRegular.x,
-                      size: 14,
-                      color: c.text3,
-                    ),
-                  ),
-            compact: true,
-            onChanged: ctrl.setProjectQuery,
-          ),
-          const SizedBox(height: 14),
-          Expanded(
-            child: tree.activeNodes.isEmpty && tree.idleProjects.isEmpty
-                ? Center(
-                    child: SingleChildScrollView(child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(PhosphorIconsRegular.squaresFour,
-                            size: 28, color: c.text3),
-                        const SizedBox(height: 10),
-                        Text(
-                          query.isEmpty
-                              ? 'No projects loaded'
-                              : 'No matches for “${ctrl.projectQuery}”',
-                          style: SlateTypography.body2(c),
-                        ),
-                      ],
-                    )),
-                  )
-                : ListView(
-                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                    padding: const EdgeInsets.only(bottom: 24),
-                    children: [
-                      // ── Section 1: ACTIVE (projects → worktrees → live agents) ──
-                      if (tree.activeNodes.isNotEmpty) ...[
-                        _CollapsibleGroupHeader(
-                          label: 'Active · ${tree.activeNodes.length}',
-                          collapsed: _activeCollapsed,
-                          onToggle: () => setState(
-                            () => _activeCollapsed = !_activeCollapsed,
-                          ),
-                          badge: tree.finishedPanes > 0
-                              ? _FinishedPill(count: tree.finishedPanes)
-                              : null,
-                          trailingText: '${tree.totalLivePanes} live',
-                        ),
-                        if (!_activeCollapsed) ...[
-                          const SizedBox(height: 8),
-                          SlateCard(
-                            child: Column(
-                              children: [
-                                for (var i = 0;
-                                    i < tree.activeNodes.length;
-                                    i++)
-                                  _ActiveProjectTreeBlock(
-                                    node: tree.activeNodes[i],
-                                    selectedPaneId: selectedPaneId,
-                                    showTopDivider: i > 0,
-                                    onTapPane: ctrl.focusPane,
-                                    onClosePane: (p) =>
-                                        _confirmClosePane(context, p),
-                                    onSpawnProject: () => _openSpawn(
-                                      context,
-                                      tree.activeNodes[i].project,
-                                    ),
-                                    onSpawnWorktree: (wt) => _openSpawn(
-                                      context,
-                                      tree.activeNodes[i].project,
-                                      worktree: wt,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 18),
-                      ],
+    final idleLength = _idleCollapsed && !searching ? 0 : idle.length;
+    final empty = active.isEmpty && idle.isEmpty;
 
-                      // ── Section 2: IDLE (compact project rows + worktrees, NO expanded history) ──
-                      if (tree.idleProjects.isNotEmpty) ...[
-                        _CollapsibleGroupHeader(
-                          label: 'Idle · ${tree.idleProjects.length}',
-                          collapsed: _idleCollapsed,
-                          onToggle: () => setState(
-                            () => _idleCollapsed = !_idleCollapsed,
-                          ),
-                          trailingText: 'Tap to run or resume',
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final compact = bounds.maxHeight < 240;
+        final activeLength = _activeCollapsed && !searching && !compact
+            ? 0
+            : active.length;
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!compact) ...[
+                const SizedBox(height: 6),
+                SlateTopHeader(
+                  title: 'Projects',
+                  hostName: host?.name ?? 'No host',
+                  hostOnline: ctrl.phase == ConnectionPhase.connected,
+                  hostReconnecting:
+                      ctrl.phase == ConnectionPhase.connecting ||
+                      ctrl.phase == ConnectionPhase.reconnecting,
+                  onTapHost: widget.onOpenHosts,
+                ),
+                const SizedBox(height: 6),
+              ],
+              SlateTextField(
+                controller: _searchCtrl,
+                hint: 'Filter projects, worktrees & agents…',
+                prefixIcon: PhosphorIconsRegular.magnifyingGlass,
+                suffixIcon: ctrl.projectQuery.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear filter',
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          _filter('');
+                        },
+                        icon: Icon(
+                          PhosphorIconsRegular.x,
+                          size: 15,
+                          color: c.text3,
                         ),
-                        if (!_idleCollapsed) ...[
-                          const SizedBox(height: 8),
-                          SlateCard(
-                            child: Column(
-                              children: [
-                                for (var i = 0;
-                                    i < tree.idleProjects.length;
-                                    i++)
-                                  _IdleProjectTreeRow(
-                                    project: tree.idleProjects[i],
-                                    showTopDivider: i > 0,
-                                    onTapProject: () => _openSpawn(
-                                      context,
-                                      tree.idleProjects[i],
-                                    ),
-                                    onTapWorktree: (wt) => _openSpawn(
-                                      context,
-                                      tree.idleProjects[i],
-                                      worktree: wt,
-                                    ),
-                                  ),
-                              ],
-                            ),
+                      ),
+                compact: true,
+                onChanged: _filter,
+              ),
+              if (!compact && (active.isNotEmpty || counts.isNotEmpty))
+                _GroupHeader(
+                  label: 'Active · ${active.length}',
+                  collapsed: _activeCollapsed && !searching,
+                  onToggle: searching || active.isEmpty
+                      ? null
+                      : () => setState(
+                          () => _activeCollapsed = !_activeCollapsed,
+                        ),
+                  counts: counts,
+                  onActivity: _activity,
+                ),
+              Expanded(
+                child: empty
+                    ? Center(
+                        child: SingleChildScrollView(
+                          child: Text(
+                            searching
+                                ? 'No matches for “${ctrl.projectQuery}”'
+                                : 'No projects loaded',
+                            style: SlateTypography.body2(c),
                           ),
-                        ],
-                      ],
-                    ],
-                  ),
+                        ),
+                      )
+                    : ListView.builder(
+                        controller: _scroll,
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: const EdgeInsets.only(bottom: 12),
+                        itemCount:
+                            activeLength + (idle.isEmpty ? 0 : 1 + idleLength),
+                        itemBuilder: (context, index) {
+                          if (index == activeLength) {
+                            return _GroupHeader(
+                              label: 'Idle · ${idle.length}',
+                              collapsed: _idleCollapsed && !searching,
+                              onToggle: searching
+                                  ? null
+                                  : () => setState(
+                                      () => _idleCollapsed = !_idleCollapsed,
+                                    ),
+                            );
+                          }
+                          final node = index < activeLength
+                              ? active[index]
+                              : null;
+                          final project =
+                              node?.project ?? idle[index - activeLength - 1];
+                          return _ProjectRow(
+                            key: ValueKey(project.id),
+                            project: project,
+                            active: node,
+                            folded: !searching && _folded.contains(project.id),
+                            toggle: searching
+                                ? null
+                                : () => setState(() {
+                                    if (!_folded.add(project.id)) {
+                                      _folded.remove(project.id);
+                                    }
+                                  }),
+                            selectedPaneId: selectedPaneId,
+                            onTapPane: _open,
+                            onClosePane: (p) => _confirmClosePane(context, p),
+                            onSpawnProject: () => _openSpawn(context, project),
+                            onSpawnWorktree: (wt) =>
+                                _openSpawn(context, project, worktree: wt),
+                          );
+                        },
+                      ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
 
 class _ProjectTree {
-  const _ProjectTree({
-    required this.activeNodes,
-    required this.idleProjects,
-    required this.totalLivePanes,
-    required this.finishedPanes,
-  });
-
+  const _ProjectTree({required this.activeNodes, required this.idleProjects});
   final List<_ActiveProjectNode> activeNodes;
   final List<CompanionProject> idleProjects;
-  final int totalLivePanes;
-  final int finishedPanes;
 }
 
 class _ActiveProjectNode {
@@ -558,627 +529,564 @@ class _ActiveProjectNode {
 }
 
 class _WorktreeNode {
-  const _WorktreeNode({
-    required this.worktree,
-    required this.panes,
-  });
+  const _WorktreeNode({required this.worktree, required this.panes});
 
   final CompanionWorktree worktree;
   final List<CompanionPane> panes;
 }
 
-class _CollapsibleGroupHeader extends StatelessWidget {
-  const _CollapsibleGroupHeader({
+class _GroupHeader extends StatelessWidget {
+  const _GroupHeader({
     required this.label,
     required this.collapsed,
     required this.onToggle,
-    this.badge,
-    this.trailingText,
+    this.counts = const {},
+    this.onActivity,
   });
-
   final String label;
   final bool collapsed;
-  final VoidCallback onToggle;
-  final Widget? badge;
-  final String? trailingText;
+  final VoidCallback? onToggle;
+  final Map<ProjectSignal, int> counts;
+  final ValueChanged<ProjectSignal>? onActivity;
 
   @override
   Widget build(BuildContext context) {
     final c = context.slate;
-    return GestureDetector(
-      onTap: onToggle,
-      behavior: HitTestBehavior.opaque,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(
-          children: [
-            Icon(
-              collapsed
-                  ? PhosphorIconsRegular.caretRight
-                  : PhosphorIconsRegular.caretDown,
-              size: 12,
-              color: c.text3,
-            ),
-            const SizedBox(width: 5),
-            SlateSectionLabel(label),
-            if (badge != null) ...[
-              const SizedBox(width: 8),
-              badge!,
-            ],
-            const Spacer(),
-            if (trailingText != null)
-              Text(
-                trailingText!,
-                style: SlateTypography.data(c, size: 10.5),
+    return Row(
+      children: [
+        Expanded(
+          child: Semantics(
+            expanded: !collapsed,
+            child: InkWell(
+              onTap: onToggle,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 40),
+                child: Row(
+                  children: [
+                    if (onToggle != null)
+                      Icon(
+                        collapsed
+                            ? PhosphorIconsRegular.caretRight
+                            : PhosphorIconsRegular.caretDown,
+                        size: 13,
+                        color: c.text2,
+                      ),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        label.toUpperCase(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: SlateTypography.section(
+                          c,
+                        ).copyWith(color: c.text2),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-          ],
+            ),
+          ),
         ),
-      ),
+        for (final kind in ProjectSignal.values)
+          if (counts.containsKey(kind))
+            Tooltip(
+              message: '${kind.label} · ${counts[kind]}',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => onActivity!(kind),
+                child: SizedBox(
+                  width: 48,
+                  height: 44,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (kind == ProjectSignal.running)
+                          StatusGlyph(status: kind.status, size: 16)
+                        else
+                          Icon(
+                            switch (kind) {
+                              ProjectSignal.unread =>
+                                PhosphorIconsRegular.checkCircle,
+                              ProjectSignal.failed =>
+                                PhosphorIconsRegular.xCircle,
+                              _ => PhosphorIconsRegular.warningCircle,
+                            },
+                            size: 17,
+                            color: c.statusTone(kind.status).$1,
+                          ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${counts[kind]}',
+                          style: SlateTypography.data(
+                            c,
+                            size: 12,
+                            weight: FontWeight.w600,
+                            color: c.statusTone(kind.status).$1,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+      ],
     );
   }
 }
 
-class _FinishedPill extends StatelessWidget {
-  const _FinishedPill({required this.count});
-
-  final int count;
+class _ActivityList extends StatelessWidget {
+  const _ActivityList({
+    required this.controller,
+    required this.epoch,
+    required this.kind,
+  });
+  final AppController controller;
+  final int epoch;
+  final ProjectSignal kind;
 
   @override
   Widget build(BuildContext context) {
     final c = context.slate;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(
-        color: c.doneTint,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 5,
-            height: 5,
-            decoration: BoxDecoration(
-              color: c.done,
-              shape: BoxShape.circle,
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final matches = controller.snapshot.panes
+            .where((p) => controller.hostEpoch == epoch && p.signal == kind)
+            .toList();
+        final markAll =
+            kind == ProjectSignal.unread &&
+            matches.any(controller.actionableResult);
+        return SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * .72,
+            ),
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: matches.length + (markAll ? 2 : 1),
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  return ListTile(
+                    leading: StatusGlyph(status: kind.status, size: 19),
+                    title: Text(
+                      '${kind.label} · ${matches.length}',
+                      style: SlateTypography.title(c, size: 16),
+                    ),
+                    trailing: IconButton(
+                      tooltip: 'Close activity',
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(PhosphorIconsRegular.x, size: 18),
+                    ),
+                  );
+                }
+                if (index > matches.length) {
+                  return TextButton.icon(
+                    icon: const Icon(PhosphorIconsRegular.checks, size: 18),
+                    label: const Text('Mark all as read'),
+                    onPressed: () async {
+                      Navigator.pop(context);
+                      for (final result in matches) {
+                        if (controller.hostEpoch != epoch) return;
+                        await controller.markSeen(result);
+                      }
+                    },
+                  );
+                }
+                final p = matches[index - 1];
+                return ListTile(
+                  leading: AgentTile(agent: p.agentKey, size: 28),
+                  title: Text(
+                    p.projectName,
+                    style: SlateTypography.body(c, weight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    p.displayTitle,
+                    style: SlateTypography.body2(c),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onTap: () {
+                    if (controller.hostEpoch == epoch &&
+                        controller.snapshot.panes.any(
+                          (v) =>
+                              v.id == p.id &&
+                              v.projectId == p.projectId &&
+                              v.chat?['thread'] == p.chat?['thread'] &&
+                              v.signal == kind,
+                        )) {
+                      controller.focusPane(p.id);
+                    }
+                    Navigator.pop(context);
+                  },
+                );
+              },
             ),
           ),
-          const SizedBox(width: 5),
-          Text(
-            '$count finished',
-            style: SlateTypography.data(
-              c,
-              size: 10.5,
-              weight: FontWeight.w500,
-              color: c.done,
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
 
-class _ActiveProjectTreeBlock extends StatelessWidget {
-  const _ActiveProjectTreeBlock({
-    required this.node,
+class _ProjectRow extends StatelessWidget {
+  const _ProjectRow({
+    super.key,
+    required this.project,
+    required this.active,
+    required this.folded,
+    required this.toggle,
     required this.selectedPaneId,
-    required this.showTopDivider,
     required this.onTapPane,
     required this.onClosePane,
     required this.onSpawnProject,
     required this.onSpawnWorktree,
   });
-
-  final _ActiveProjectNode node;
+  final CompanionProject project;
+  final _ActiveProjectNode? active;
+  final bool folded;
+  final VoidCallback? toggle;
   final int? selectedPaneId;
-  final bool showTopDivider;
   final ValueChanged<int> onTapPane;
   final ValueChanged<CompanionPane> onClosePane;
   final VoidCallback onSpawnProject;
   final ValueChanged<CompanionWorktree> onSpawnWorktree;
 
-  Color _folderDotColor(SlateColors c) {
-    final panes = node.allPanes.toList();
-    if (panes.any((p) => p.rateLimit != null)) return c.limited;
-    if (panes.any((p) => p.effectiveStatus == 'needs_input')) return c.input;
-    if (panes.any((p) => p.status == 'failed')) return c.failed;
-    if (panes.any((p) => p.effectiveStatus == 'running')) return c.running;
-    if (panes.any((p) => p.status == 'done')) return c.done;
-    return c.text3;
-  }
-
   @override
   Widget build(BuildContext context) {
     final c = context.slate;
-    final pr = node.project;
-    final dotColor = _folderDotColor(c);
-
-    return Container(
-      decoration: BoxDecoration(
-        border: showTopDivider
-            ? Border(top: BorderSide(color: c.lineSubtle))
-            : null,
-      ),
-      padding: const EdgeInsets.fromLTRB(12, 9, 10, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // ── Project Header Row ──
-          Row(
-            children: [
-              _FolderGlyph(dotColor: dotColor, active: true),
-              const SizedBox(width: 9),
-              Expanded(
-                child: GestureDetector(
-                  onTap: onSpawnProject,
-                  behavior: HitTestBehavior.opaque,
-                  child: Text(
-                    pr.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: SlateTypography.body(c, weight: FontWeight.w600)
-                        .copyWith(fontSize: 13.5),
+    final node = active;
+    final worktrees =
+        node?.worktrees ??
+        [
+          for (final w in project.worktrees)
+            _WorktreeNode(worktree: w, panes: const []),
+        ];
+    final expandable = (node?.directPanes.isNotEmpty ?? false) || worktrees.isNotEmpty;
+    ProjectSignal? signal;
+    if (node != null) {
+      for (final pane in node.allPanes) {
+        final value = pane.signal;
+        if (value != null &&
+            (signal == null || signal.priority > value.priority)) {
+          signal = value;
+        }
+      }
+    }
+    Widget leaf(CompanionPane pane) => _SessionRow(
+      pane: pane,
+      selected: pane.id == selectedPaneId,
+      onOpen: () => onTapPane(pane.id),
+      onClose: () => onClosePane(pane),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            SizedBox(
+              width: 44,
+              height: 44,
+              child: InkWell(
+                onTap: expandable ? toggle : onSpawnProject,
+                child: Semantics(
+                  label: project.name,
+                  expanded: expandable ? !folded : null,
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 16,
+                        child: expandable
+                            ? Icon(
+                                folded
+                                    ? PhosphorIconsRegular.caretRight
+                                    : PhosphorIconsRegular.caretDown,
+                                size: 12,
+                                color: c.text3,
+                              )
+                            : null,
+                      ),
+                      const SizedBox(width: 3),
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Icon(
+                            PhosphorIconsFill.folderSimple,
+                            size: 19,
+                            color: node == null ? c.text3 : c.text2,
+                          ),
+                          if (signal != null)
+                            Positioned(
+                              right: -2,
+                              bottom: -1,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: c.statusTone(signal.status).$1,
+                                  border: Border.all(
+                                    color: c.window,
+                                    width: 1.2,
+                                  ),
+                                ),
+                                child: const SizedBox.square(dimension: 9),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               ),
-              if (pr.worktrees.isNotEmpty) ...[
-                const SizedBox(width: 6),
-                _MetaChip(
-                  icon: PhosphorIconsRegular.gitFork,
-                  label: '${pr.worktrees.length}',
-                ),
-              ] else if (pr.branch != null && pr.branch!.isNotEmpty) ...[
-                const SizedBox(width: 6),
-                _MetaChip(label: pr.branch!),
-              ],
-              const SizedBox(width: 4),
-              _InlinePlusButton(
-                tooltip: 'New or resume agent in ${pr.name}',
-                onTap: onSpawnProject,
-              ),
-            ],
-          ),
-
-          // ── Direct Live Agents under this project ──
-          if (node.directPanes.isNotEmpty)
-            _TreeBranch(
-              indent: 9,
-              child: Column(
-                children: [
-                  for (final pane in node.directPanes)
-                    _LiveAgentLeafRow(
-                      pane: pane,
-                      selected: pane.id == selectedPaneId,
-                      onTap: () => onTapPane(pane.id),
-                      onClose: () => onClosePane(pane),
-                    ),
-                ],
-              ),
             ),
-
-          // ── Worktree Sub-Groups (with their own live agents) ──
-          if (node.worktrees.isNotEmpty)
-            _TreeBranch(
-              indent: 9,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final wtNode in node.worktrees) ...[
-                    _WorktreeHeaderRow(
-                      worktree: wtNode.worktree,
-                      hasLivePanes: wtNode.panes.isNotEmpty,
-                      onTap: () => onSpawnWorktree(wtNode.worktree),
-                    ),
-                    if (wtNode.panes.isNotEmpty)
-                      _TreeBranch(
-                        indent: 11,
-                        child: Column(
-                          children: [
-                            for (final pane in wtNode.panes)
-                              _LiveAgentLeafRow(
-                                pane: pane,
-                                selected: pane.id == selectedPaneId,
-                                onTap: () => onTapPane(pane.id),
-                                onClose: () => onClosePane(pane),
-                              ),
-                          ],
+            Expanded(
+              child: InkWell(
+                onTap: onSpawnProject,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          project.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: SlateTypography.body(
+                            c,
+                            weight: node == null
+                                ? FontWeight.w500
+                                : FontWeight.w600,
+                          ).copyWith(fontSize: 14),
                         ),
                       ),
-                  ],
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _IdleProjectTreeRow extends StatelessWidget {
-  const _IdleProjectTreeRow({
-    required this.project,
-    required this.showTopDivider,
-    required this.onTapProject,
-    required this.onTapWorktree,
-  });
-
-  final CompanionProject project;
-  final bool showTopDivider;
-  final VoidCallback onTapProject;
-  final ValueChanged<CompanionWorktree> onTapWorktree;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.slate;
-    return Container(
-      decoration: BoxDecoration(
-        border: showTopDivider
-            ? Border(top: BorderSide(color: c.lineSubtle))
-            : null,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: onTapProject,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
-                child: Row(
-                  children: [
-                    const _FolderGlyph(active: false),
-                    const SizedBox(width: 9),
-                    Expanded(
-                      child: Text(
-                        project.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: SlateTypography.body(c, weight: FontWeight.w500)
-                            .copyWith(fontSize: 13.5),
-                      ),
-                    ),
-                    if (project.worktrees.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      _MetaChip(
-                        icon: PhosphorIconsRegular.gitFork,
-                        label: '${project.worktrees.length}',
-                      ),
+                      if (project.branch?.isNotEmpty == true) ...[
+                        const SizedBox(width: 6),
+                        Icon(
+                          PhosphorIconsRegular.gitBranch,
+                          size: 13,
+                          color: c.text3,
+                        ),
+                        const SizedBox(width: 3),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth:
+                                MediaQuery.sizeOf(context).width.clamp(0, 500) *
+                                .22,
+                          ),
+                          child: Text(
+                            project.branch!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: SlateTypography.data(c, color: c.text2),
+                          ),
+                        ),
+                      ],
                     ],
-                    if (project.branch != null &&
-                        project.branch!.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      _MetaChip(label: project.branch!),
-                    ],
-                    const SizedBox(width: 4),
-                    _InlinePlusButton(
-                      tooltip: 'New or resume agent in ${project.name}',
-                      onTap: onTapProject,
-                    ),
-                  ],
+                  ),
                 ),
               ),
+            ),
+            _ActionIcon(
+              icon: PhosphorIconsRegular.plus,
+              tooltip: 'New or resume agent in ${project.name}',
+              onTap: onSpawnProject,
+            ),
+          ],
+        ),
+        if (!folded && expandable)
+          _Branch(
+            child: Column(
+              children: [
+                if (node != null)
+                  for (final pane in node.directPanes) leaf(pane),
+                for (final wt in worktrees) ...[
+                  InkWell(
+                    onTap: () => onSpawnWorktree(wt.worktree),
+                    child: Row(
+                      children: [
+                        const SizedBox(width: 6),
+                        Icon(
+                          PhosphorIconsRegular.gitFork,
+                          size: 15,
+                          color: wt.panes.isNotEmpty ? c.accentText : c.text2,
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            wt.worktree.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: SlateTypography.body(
+                              c,
+                              weight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        if (wt.worktree.merged)
+                          Text(
+                            'merged',
+                            style: SlateTypography.data(c, color: c.done),
+                          ),
+                        _ActionIcon(
+                          icon: PhosphorIconsRegular.plus,
+                          tooltip: 'New or resume in ${wt.worktree.name}',
+                          onTap: () => onSpawnWorktree(wt.worktree),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (wt.panes.isNotEmpty)
+                    _Branch(
+                      nested: true,
+                      child: Column(
+                        children: [for (final pane in wt.panes) leaf(pane)],
+                      ),
+                    ),
+                ],
+              ],
             ),
           ),
-          if (project.worktrees.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 10, 8),
-              child: _TreeBranch(
-                indent: 9,
-                child: Column(
-                  children: [
-                    for (final wt in project.worktrees)
-                      _WorktreeHeaderRow(
-                        worktree: wt,
-                        hasLivePanes: false,
-                        onTap: () => onTapWorktree(wt),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ),
+      ],
     );
   }
 }
 
-class _WorktreeHeaderRow extends StatelessWidget {
-  const _WorktreeHeaderRow({
-    required this.worktree,
-    required this.hasLivePanes,
+class _Branch extends StatelessWidget {
+  const _Branch({required this.child, this.nested = false});
+  final Widget child;
+  final bool nested;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: EdgeInsets.only(left: nested ? 13 : 27),
+    padding: const EdgeInsets.only(left: 8),
+    decoration: BoxDecoration(
+      border: Border(left: BorderSide(color: context.slate.line)),
+    ),
+    child: child,
+  );
+}
+
+class _ActionIcon extends StatelessWidget {
+  const _ActionIcon({
+    required this.icon,
+    required this.tooltip,
     required this.onTap,
   });
-
-  final CompanionWorktree worktree;
-  final bool hasLivePanes;
+  final IconData icon;
+  final String tooltip;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final c = context.slate;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-          child: Row(
-            children: [
-              Icon(
-                PhosphorIconsRegular.gitFork,
-                size: 14,
-                color: worktree.merged
-                    ? c.done
-                    : (hasLivePanes ? c.accentText : c.text2),
-              ),
-              const SizedBox(width: 7),
-              Flexible(
-                child: Text(
-                  worktree.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: SlateTypography.body(c, weight: FontWeight.w500)
-                      .copyWith(fontSize: 12.5),
-                ),
-              ),
-              if (worktree.merged) ...[
-                const SizedBox(width: 6),
-                SlateTag(
-                  label: 'merged',
-                  fg: c.done,
-                  bg: c.doneTint,
-                ),
-              ],
-              const Spacer(),
-              _InlinePlusButton(
-                tooltip: 'New or resume in ${worktree.name}',
-                onTap: onTap,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => IconButton(
+    tooltip: tooltip,
+    onPressed: onTap,
+    constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+    style: const ButtonStyle(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+    icon: Icon(icon, size: 16, color: context.slate.text3),
+  );
 }
 
-class _LiveAgentLeafRow extends StatelessWidget {
-  const _LiveAgentLeafRow({
+class _SessionRow extends StatelessWidget {
+  const _SessionRow({
     required this.pane,
     required this.selected,
-    required this.onTap,
+    required this.onOpen,
     required this.onClose,
   });
-
   final CompanionPane pane;
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback onOpen;
   final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
     final c = context.slate;
-    final hasTask = pane.task != null && pane.task!.trim().isNotEmpty;
-    final subParts = <String>[
-      if (pane.profile != null && pane.profile!.isNotEmpty)
-        pane.profile!
-      else if (hasTask)
-        pane.label,
-    ];
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 2),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
-          child: Ink(
-            padding: const EdgeInsets.fromLTRB(7, 6, 4, 6),
-            decoration: BoxDecoration(
-              color: selected ? c.accentTint : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                AgentTile(agent: pane.agentKey, size: 26),
-                const SizedBox(width: 8),
-                Expanded(
+    final account =
+        pane.profile ??
+        (pane.displayTitle == pane.label ? pane.provider : pane.label);
+    final signal = pane.signal;
+    final status = signal == ProjectSignal.waiting && pane.rateLimit != null
+        ? 'Rate limited'
+        : signal?.label;
+    return Material(
+      color: selected ? c.accentTint : Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        onTap: onOpen,
+        borderRadius: BorderRadius.circular(8),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Row(
+            children: [
+              const SizedBox(width: 6),
+              AgentTile(agent: pane.agentKey, size: 23),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
                         pane.displayTitle,
-                        maxLines: 2,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: SlateTypography.body(
                           c,
                           weight: selected ? FontWeight.w600 : FontWeight.w500,
-                        ).copyWith(fontSize: 12.5),
+                        ),
                       ),
-                      const SizedBox(height: 4),
-                      Row(children: [
-                        StatusGlyph(status: pane.effectiveStatus, size: 12),
-                        const SizedBox(width: 4),
-                        Flexible(child: Text(
-                          [pane.effectiveStatusLabel, ...subParts].join(' · '),
-                          maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: SlateTypography.data(c, size: 11,
-                            color: c.statusTone(pane.effectiveStatus).$1),
-                        )),
-                      ]),
+                      if (account != null || status != null)
+                        Row(
+                          children: [
+                            if (account != null)
+                              Flexible(
+                                child: Text(
+                                  account,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: SlateTypography.data(
+                                    c,
+                                    color: c.text2,
+                                  ),
+                                ),
+                              ),
+                            if (account != null && status != null)
+                              Text(' · ', style: SlateTypography.body2(c)),
+                            if (status != null)
+                              Flexible(
+                                child: Text(
+                                  status,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: SlateTypography.body2(c).copyWith(
+                                    color: c.statusTone(signal!.status).$1,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 2),
-                if (pane.readOnly)
-                  const Icon(Icons.lock_outline, size: 16)
-                else Tooltip(
-                  message: 'Close pane',
-                  child: InkWell(
-                    onTap: onClose,
-                    borderRadius: BorderRadius.circular(6),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Icon(
-                        PhosphorIconsRegular.x,
-                        size: 16,
-                        color: c.text3,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TreeBranch extends StatelessWidget {
-  const _TreeBranch({
-    required this.indent,
-    required this.child,
-  });
-
-  final double indent;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.slate;
-    return Container(
-      margin: EdgeInsets.only(left: indent, top: 4),
-      padding: const EdgeInsets.only(left: 10),
-      decoration: BoxDecoration(
-        border: Border(
-          left: BorderSide(color: c.lineSubtle, width: 1.1),
-        ),
-      ),
-      child: child,
-    );
-  }
-}
-
-class _FolderGlyph extends StatelessWidget {
-  const _FolderGlyph({
-    this.dotColor,
-    required this.active,
-  });
-
-  final Color? dotColor;
-  final bool active;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.slate;
-    return SizedBox(
-      width: 20,
-      height: 20,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Center(
-            child: Icon(
-              PhosphorIconsFill.folderSimple,
-              size: 18,
-              color: active ? c.text2 : c.text3,
-            ),
-          ),
-          if (dotColor != null)
-            Positioned(
-              right: -1,
-              bottom: 0,
-              child: Container(
-                width: 6.5,
-                height: 6.5,
-                decoration: BoxDecoration(
-                  color: dotColor,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: c.raised, width: 1.2),
-                ),
               ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MetaChip extends StatelessWidget {
-  const _MetaChip({
-    this.icon,
-    required this.label,
-  });
-
-  final IconData? icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.slate;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 96),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: c.hover,
-          borderRadius: BorderRadius.circular(5),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 11, color: c.text3),
-              const SizedBox(width: 3),
+              if (pane.readOnly)
+                const SizedBox(
+                  width: 44,
+                  child: Icon(Icons.lock_outline, size: 16),
+                )
+              else
+                _ActionIcon(
+                  icon: PhosphorIconsRegular.x,
+                  tooltip: 'Close pane',
+                  onTap: onClose,
+                ),
             ],
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: SlateTypography.data(c, size: 10.5),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _InlinePlusButton extends StatelessWidget {
-  const _InlinePlusButton({
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.slate;
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(6),
-          child: Padding(
-            padding: const EdgeInsets.all(15),
-            child: Icon(
-              PhosphorIconsRegular.plus,
-              size: 18,
-              color: c.accentText,
-            ),
           ),
         ),
       ),
