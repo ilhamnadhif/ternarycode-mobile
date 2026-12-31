@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -56,7 +57,7 @@ class AppController extends ChangeNotifier {
   ApkReleaseInfo? _availableUpdate;
   ApkReleaseInfo? get availableUpdate => _availableUpdate;
 
-  String _appVersion = '0.6.2';
+  String _appVersion = '0.6.3';
   String get appVersion => _appVersion;
 
   bool _bootstrapped = false;
@@ -1111,7 +1112,7 @@ class AppController extends ChangeNotifier {
     int epoch, CompanionPane? pane, String endpoint, Map<String,dynamic> body,
   ) async {
     final host = activeHost;
-    void validate() {
+    void validate({bool switched = false}) {
       if (!_current(epoch) || host == null || host.id != activeHost?.id || !_hasSnapshotForHost || _phase != ConnectionPhase.connected) {
         throw const CompanionApiException('Connection changed. Reopen the session.');
       }
@@ -1122,7 +1123,16 @@ class AppController extends ChangeNotifier {
       }
       if (pane != null) {
         final now = snapshot.panes.where((p)=>p.id==pane.id).firstOrNull;
-        if (now == null || now.projectId != pane.projectId || now.chat == null || now.chat?['thread'] != pane.chat?['thread']) {
+        if (now == null || now.projectId != pane.projectId || now.chat == null) {
+          throw const CompanionApiException('This conversation changed.');
+        }
+        // A successful login can publish its replacement thread over SSE
+        // before the HTTP acknowledgement arrives. Accept only that target.
+        final choice = body['select'];
+        final selected = switched && choice is Map && choice['provider'] == now.agentKey &&
+            choice['profile'] == now.profile;
+        if ((!selected && now.chat?['thread'] != pane.chat?['thread']) ||
+            (endpoint == 'chat/providers' && body['thread'] != pane.chat?['thread'])) {
           throw const CompanionApiException('This conversation changed.');
         }
         if ((now.readOnly || pane.readOnly) && endpoint != 'chat/history' && endpoint != 'download') {
@@ -1137,7 +1147,7 @@ class AppController extends ChangeNotifier {
     if (token == null) throw const CompanionApiException('Pair this computer again.');
     try {
       final data = await _api.workspaceRequest(baseUrl:_effectiveBaseUrl(host),token:token,endpoint:endpoint,body:body);
-      validate();
+      validate(switched: endpoint == 'chat/providers' && data['ok'] == true);
       return data;
     } on CompanionApiException catch(e) {
       if (_current(epoch) && e.isUnauthorized) _handleActionError(host.id,e);
@@ -1565,11 +1575,19 @@ class AppController extends ChangeNotifier {
     int paneId,
     String profileId, {
     CompanionRateLimit? expectedLimit,
+    String? model,
   }) async {
     final epoch = _hostEpoch;
+    final original = selectedPane;
     bool available() {
       if (!_current(epoch) || !_readyForAction(paneId)) return false;
       final pane = _snapshot.panes.firstWhere((p) => p.id == paneId);
+      if (original?.id == paneId && original?.chat != null &&
+          (selectedPane?.id != paneId || pane.projectId != original?.projectId ||
+           pane.chat?['thread'] != original?.chat?['thread'])) {
+        showToast('This conversation changed.');
+        return false;
+      }
       if (expectedLimit != null &&
           (pane.rateLimit?.fromProfile != expectedLimit.fromProfile ||
               pane.rateLimit?.resetsAtUnix != expectedLimit.resetsAtUnix ||
@@ -1601,7 +1619,36 @@ class AppController extends ChangeNotifier {
         paneId: paneId,
         profileId: profileId,
       );
-      if (_current(epoch)) showToast('Requested switch to $profileId');
+      if (model != null && original != null && original.id == paneId) {
+        // Older desktops accept a model only after the new driver is ready.
+        // Never retry a write or apply the choice to another active tab.
+        for (int attempt = 0; attempt < 40 && _current(epoch); attempt++) {
+          final target = selectedPane;
+          if (target == null || target.id != paneId || target.readOnly ||
+              target.projectId != original.projectId || _phase != ConnectionPhase.connected) {
+            return;
+          }
+          final chat = target.chat;
+          if (target.profile == profileId && chat != null && chat['ready'] == true &&
+              chat['thread'] != original.chat?['thread']) {
+            final catalog = chat['models'] as List? ?? const [];
+            if (!catalog.any((m) => m is Map && m['id'] == model)) {
+              showToast('Model unavailable on this account.');
+              return;
+            }
+            await workspaceRequest(epoch, target, 'pane/$paneId/input', {
+              'action': 'configure', 'enter': false,
+              'text': jsonEncode([chat['driver'], profileId, model, null]),
+            });
+            return;
+          }
+          if (target.profile != original.profile && target.profile != profileId) return;
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+        }
+        if (_current(epoch)) showToast('Check the active account and model before sending.');
+      } else if (_current(epoch)) {
+        showToast('Requested switch to $profileId');
+      }
     } on CompanionApiException catch (e) {
       if (_current(epoch)) _handleActionError(host.id, e);
     }

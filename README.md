@@ -6,11 +6,17 @@ TernaryCode Mobile is the Flutter companion for Android. The dark and light them
 
 A paired desktop supplies the available actions for each chat. Tap the project name to switch sessions. Open the branch icon in a supported project to browse changes, commits, requests, issues and CI/CD jobs. Git queries run on the paired desktop. They use its existing GitHub or GitLab CLI login. Use [TernaryCode Desktop v0.3.107](https://github.com/ilhamnadhif/ternarycode/releases/tag/v0.3.107) or later for repository views.
 
-| Chat | Reasoning effort | Pipelines |
+| Live chat | Provider and model | Context usage |
 | --- | --- | --- |
-| ![Dark chat](design/native/chat-dark.png) | ![Effort selection](design/native/effort.png) | ![Pipeline list](design/native/pipelines.png) |
+| ![Live chat](design/native/chat-dark.png) | ![Provider, account and model](design/native/model-picker.png) | ![Context usage](design/native/context.png) |
+| **Agents** | **Agent report** | **Reasoning effort** |
+| ![Agents](design/native/agents.png) | ![Agent report](design/native/agent-report.png) | ![Reasoning effort](design/native/effort.png) |
 
-[Light chat](design/native/chat-light.png) and the examples above use fixture data. Regenerate the images with `TC_NATIVE_SHOTS=design/native flutter test test/native_workspace_test.dart`.
+Tap the model name to browse providers and accounts. Search across model catalogs or change the reasoning effort separately. Browsing keeps the current session intact. Switching to OpenCode or Copilot from the phone requires [TernaryCode Desktop v0.3.109](https://github.com/ilhamnadhif/ternarycode/releases/tag/v0.3.109) or later and a configured CLI login.
+
+Tap the ring below the composer to see the current context window and session totals. Input, cache, output and cost appear when reported by the desktop. In **Agents**, open a task to read its report and activity. Swipe between reports or use Back to return to the filtered list. The parent session controls delegated tasks.
+
+[Light chat](design/native/chat-light.png), [pipelines](design/native/pipelines.png) and the examples above use fixture data. Regenerate them with `TC_NATIVE_SHOTS=design/native flutter test test/native_workspace_test.dart`.
 
 [Multilingual chat on Android](design/native/multilingual.png) shows the same renderer on an Android emulator. Paragraphs follow the first letter's reading direction. Code blocks stay left-to-right and support horizontal scrolling and copying. The app uses bundled Inter and JetBrains Mono with system font fallback for emoji, symbols and other scripts. Rare glyphs depend on device fonts.
 

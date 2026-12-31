@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import '../models/companion_models.dart';
 import '../services/native_chat.dart';
 import '../state/app_controller.dart';
+import '../theme/agent_icons.dart';
 import '../theme/slate_theme.dart';
 import '../theme/slate_tokens.dart';
 import 'agent_prompt_card.dart';
@@ -16,6 +17,9 @@ import 'conversation_markdown.dart';
 
 part 'native_messages.dart';
 part 'native_controls.dart';
+part 'native_picker.dart';
+part 'native_options.dart';
+part 'native_agents.dart';
 
 class NativeWorkspace extends StatefulWidget {
   const NativeWorkspace({
@@ -67,6 +71,7 @@ class _WorkspaceState extends State<NativeWorkspace> {
   @override
   void initState() {
     super.initState();
+    focus.addListener(refresh);
     _merge();
     scroll.addListener(() {
       final shifted = scroll.offset > 180;
@@ -241,11 +246,52 @@ class _WorkspaceState extends State<NativeWorkspace> {
     );
   }
 
+  // Keep the sheet tied to the exact chat it opened on. The controller
+  // can publish a new snapshot before the underlying page rebuilds.
+  Future<T?> panel<T>(
+    Widget Function(CompanionPane) content, {
+    double height = 0.82,
+  }) {
+    focus.unfocus();
+    final host = ctrl;
+    final id = pane.id;
+    final thread = chat['thread'];
+    return showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: c.sheet,
+      clipBehavior: Clip.antiAlias,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: (MediaQuery.sizeOf(ctx).height * height).clamp(300, 760),
+            child: ListenableBuilder(
+              listenable: host,
+              builder: (ctx, _) {
+                final current = host.snapshot.panes
+                    .where((p) => p.id == id && p.chat?['thread'] == thread)
+                    .firstOrNull;
+                if (!mounted || host.hostEpoch != epoch || current == null) {
+                  return const Center(child: Text('Session closed'));
+                }
+                return content(current);
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget link(
     IconData icon,
     String label,
     VoidCallback? open, {
     Color? color,
+    Widget? trailing,
   }) => TextButton.icon(
     onPressed: open,
     style: TextButton.styleFrom(
@@ -255,22 +301,40 @@ class _WorkspaceState extends State<NativeWorkspace> {
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     ),
     icon: Icon(icon, size: 17),
-    label: Text(
-      label,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+    label: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+        ),
+        ?trailing,
+      ],
     ),
   );
 
   Widget _toolbar() {
     final agents = rows(chat['agents']);
-    final active = agents.where((a) => a['tone'] == 'live').length;
+    final active = agents.where(_agentRunning).length;
+    final waiting = agents
+        .where((a) => _agentPending(a) && !_agentRunning(a))
+        .length;
+    final agentStatus = active > 0
+        ? '$active running'
+        : waiting > 0
+        ? '$waiting waiting'
+        : null;
     final plan = rows(chat['plan']);
     final queue = chat['queued'] ?? 0;
+    final width =
+        MediaQuery.sizeOf(context).width /
+        (MediaQuery.textScalerOf(context).scale(13) / 13);
     final compact =
-        MediaQuery.sizeOf(context).width < 380 ||
-        MediaQuery.textScalerOf(context).scale(13) > 15;
+        width < 380 ||
+        (agents.isNotEmpty &&
+            (plan.isNotEmpty || chat['proposal'] != null) &&
+            queue > 0 &&
+            width < 460);
     final planCount =
         "${plan.where((p) => p['status'] == 'done').length}/${plan.length}";
     Widget item(
@@ -304,14 +368,38 @@ class _WorkspaceState extends State<NativeWorkspace> {
               child: Row(
                 children: [
                   if (agents.isNotEmpty)
-                    item(
+                    link(
                       Icons.groups_2_outlined,
-                      active > 0
-                          ? '$active running'
-                          : 'Agents · ${agents.length}',
-                      '${active > 0 ? active : agents.length}',
+                      agentStatus == null
+                          ? 'Agents · ${agents.length}'
+                          : width < 350
+                          ? agentStatus
+                          : 'Agents',
                       showAgents,
-                      color: active > 0 ? c.running : null,
+                      color: agentStatus != null && width < 350
+                          ? (active > 0 ? c.running : c.input)
+                          : c.text,
+                      trailing: agentStatus == null || width < 350
+                          ? null
+                          : Container(
+                              margin: const EdgeInsets.only(left: 6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: active > 0 ? c.accentTint : c.inputTint,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                agentStatus,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: active > 0 ? c.running : c.input,
+                                ),
+                              ),
+                            ),
                     ),
                   if (plan.isNotEmpty || chat['proposal'] != null)
                     item(
@@ -381,7 +469,7 @@ class _WorkspaceState extends State<NativeWorkspace> {
     );
   }
 
-  Widget _dock(bool compact) {
+  Widget _dock(bool compact, bool tiny) {
     final prompt = pane.prompt;
     if (pane.readOnly) {
       final parent = pane.parentPane;
@@ -431,7 +519,7 @@ class _WorkspaceState extends State<NativeWorkspace> {
     }
     return ListenableBuilder(
       listenable: draft!,
-      builder: (context, _) => composer(draft!, compact),
+      builder: (context, _) => composer(draft!, compact, tiny),
     );
   }
 
@@ -482,7 +570,7 @@ class _WorkspaceState extends State<NativeWorkspace> {
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 840),
-                    child: _dock(small),
+                    child: _dock(small, tiny),
                   ),
                 ),
               ),

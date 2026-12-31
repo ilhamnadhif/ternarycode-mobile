@@ -505,6 +505,7 @@ class CompanionProfile {
     required this.name,
     required this.provider,
     this.accountHint,
+    this.models = const [],
     this.planType,
     this.signedIn,
     this.state = 'idle',
@@ -522,6 +523,7 @@ class CompanionProfile {
   final String name;
   final String provider;
   final String? accountHint;
+  final List<Map<String, dynamic>> models;
   final String? planType;
   final bool? signedIn;
   final String state;
@@ -540,6 +542,8 @@ class CompanionProfile {
       name: (json['name'] as String?) ?? '',
       provider: (json['provider'] as String?) ?? 'Agent',
       accountHint: json['account_hint'] as String?,
+      models: (json['models'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>().toList(),
       planType: json['plan_type'] as String?,
       signedIn: json['signed_in'] as bool?,
       state: (json['state'] as String?) ?? 'idle',
@@ -571,6 +575,7 @@ class CompanionProfile {
       name: name,
       provider: provider,
       accountHint: accountHint,
+      models: models,
       planType: planType,
       signedIn: signedIn,
       state: state ?? this.state,

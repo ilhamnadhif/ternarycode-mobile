@@ -39,7 +39,97 @@ class _Desktop extends AppController {
     notifyListeners();
   }
 
+  void previewData() {
+    chat['provider_picker'] = true;
+    chat['model_label'] = 'GPT-6.3-Astra';
+    chat['effort'] = 'xhigh';
+    chat['models'] = [
+      {
+        'id': 'astra',
+        'label': 'GPT-6.3-Astra',
+        'efforts': [
+          'low',
+          'medium',
+          'high',
+          'xhigh',
+          'max',
+          'ultra',
+          'persistent',
+        ],
+      },
+      {
+        'id': 'sol',
+        'label': 'GPT-6.2-Sol',
+        'efforts': ['low', 'medium', 'high'],
+      },
+      {'id': 'terra', 'label': 'GPT-6.1-Terra', 'efforts': <String>[]},
+      {
+        'id': 'luna',
+        'label': 'GPT-6-Luna',
+        'efforts': ['low', 'medium'],
+      },
+    ];
+    chat['agents'] = [
+      for (int i = 0; i < 7; i++)
+        {
+          'key': 'worker-${100 + i}',
+          'provider': i == 3 ? 'claude' : 'codex',
+          'native': i == 3,
+          'tone': 'done',
+          'label': 'Completed',
+          'title': [
+            'Test sign-in',
+            'Review deployment',
+            'Compare branches',
+            'Inspect caching',
+            'Audit API responses',
+            'Test mobile layout',
+            'Verify pipeline filters',
+          ][i],
+          'seconds': 97 + i * 12,
+          'tokens': 16720,
+          'model': i == 3 ? 'Sonnet' : 'GPT-6.3-Astra',
+          'workspace': i == 3 ? 'Subagent' : 'Shared',
+          'brief':
+              'Check how the pipeline list handles several runs on the same branch.',
+          'activity': [
+            {'label': 'Read lib/ci/pipeline.dart'},
+            {'label': 'Run filter tests'},
+          ],
+          'report':
+              'All **12 checks** passed. The branch filter now matches the commit title and short SHA.\n\n'
+              '## Coverage\n- Multiple runs on one branch\n- Long commit titles\n- GitHub and GitLab responses',
+        },
+      {
+        'key': 'workflow',
+        'title': 'Review pipeline history',
+        'provider': 'claude',
+        'workflow': true,
+        'kind': 'Workflow',
+        'tone': 'live',
+        'label': 'Running',
+        'seconds': 86,
+        'activity': [
+          {'label': 'Reading workflow results', 'running': true},
+        ],
+      },
+      {
+        'key': 'nested',
+        'parent_key': 'workflow',
+        'title': 'Check GitLab jobs',
+        'provider': 'claude',
+        'kind': 'Subagent',
+        'tone': 'waiting',
+        'label': 'Waiting',
+        'question': 'Should I include retried jobs?',
+      },
+      ...rows(chat['agents']),
+    ];
+    notifyListeners();
+  }
+
   bool locked = false;
+  bool running = false;
   final requests = <(String, Json)>[];
   final chat = <String, dynamic>{
     'repository': true,
@@ -51,6 +141,16 @@ class _Desktop extends AppController {
     'model_label': 'GPT-6.3 Astra',
     'effort': 'high',
     'mode_label': 'Ask first',
+    'mode': 'on-request',
+    'context': {
+      'used': 48000,
+      'window': 200000,
+      'total': 642313,
+      'input': 610000,
+      'output': 32313,
+      'cached': 526000,
+      'protocol': 'App Server',
+    },
     'models': [
       {
         'label': 'GPT-6.3 Astra',
@@ -59,6 +159,7 @@ class _Desktop extends AppController {
       },
     ],
     'modes': [
+      {'id': 'on-request', 'label': 'Ask first'},
       {'id': 'plan', 'label': 'Plan'},
       {'id': 'full', 'label': 'Bypass', 'bypass': true},
     ],
@@ -120,14 +221,34 @@ class _Desktop extends AppController {
     'label': 'Codex',
     'provider': 'Codex',
     'profile': 'account1',
-    'status': 'active',
+    'status': running ? 'running' : 'active',
     'branch': 'main',
     'read_only': locked,
     'chat': chat,
   });
   @override
-  CompanionSnapshot get snapshot =>
-      super.snapshot.copyWith(panes: [selectedPane]);
+  CompanionSnapshot get snapshot => super.snapshot.copyWith(
+    panes: [selectedPane],
+    profiles: [
+      CompanionProfile.fromJson({
+        'id': 'account2',
+        'provider': 'Codex',
+        'signed_in': true,
+        'models': [
+          {'id': 'luna', 'label': 'GPT-6-Luna'},
+        ],
+      }),
+      CompanionProfile.fromJson({
+        'id': 'work',
+        'provider': 'Claude Code',
+        'signed_in': true,
+        'models': [
+          {'id': 'sonnet', 'label': 'Sonnet'},
+          {'id': 'opus', 'label': 'Opus'},
+        ],
+      }),
+    ],
+  );
   @override
   Future<Json> workspaceRequest(
     int epoch,
@@ -381,26 +502,23 @@ void main() {
     (tester) async {
       final ctrl = await _launch(tester);
       expect(find.byType(NativeWorkspace), findsOneWidget);
+      expect(find.text('Agents').hitTestable(), findsOneWidget);
       await tester.tap(find.text('1 running').last);
       await settle(tester);
       expect(find.text('Review navigation'), findsOneWidget);
       await tester.tapAt(const Offset(4, 4));
       await settle(tester);
-      await tester.ensureVisible(find.text('1 queued'));
+      await tester.ensureVisible(find.byTooltip('1 queued'));
       await tester.pump();
-      await tester.tap(find.text('1 queued'));
+      await tester.tap(find.byTooltip('1 queued'));
       await settle(tester);
       await tester.tap(find.byTooltip('Remove from queue'));
       await settle(tester);
       expect(ctrl.requests.last, ('pane/81/input', ctrl.requests.last.$2));
       expect(ctrl.requests.last.$2['text'], '[0,"q1"]');
-      await tester.tap(find.text('GPT-6.3 Astra · high'));
+      await tester.tap(find.byTooltip('Reasoning effort'));
       await settle(tester);
       await tester.tap(find.text('Medium'));
-      await tester.pump();
-      await tester.ensureVisible(find.text('Apply'));
-      await tester.pump();
-      await tester.tap(find.text('Apply'));
       await settle(tester);
       expect(ctrl.requests.last.$2['text'], '[5,"account1","astra","medium"]');
       await tester.tap(find.byTooltip('Ask first'));
@@ -568,9 +686,9 @@ void main() {
     final ctrl = await _launch(tester, locked: true);
     expect(find.text('Read-only agent'), findsOneWidget);
     expect(find.byTooltip('Attach files'), findsNothing);
-    await tester.ensureVisible(find.text('1 queued'));
+    await tester.ensureVisible(find.byTooltip('1 queued'));
     await tester.pump();
-    await tester.tap(find.text('1 queued'));
+    await tester.tap(find.byTooltip('1 queued'));
     await settle(tester);
     expect(find.byTooltip('Remove from queue'), findsNothing);
     expect(ctrl.requests, isEmpty);
@@ -617,6 +735,286 @@ void main() {
       expect(find.text('Bundle'), findsOneWidget);
     },
   );
+  testWidgets(
+    'desktop composer shows a separate context meter, work mode and provider picker',
+    (tester) async {
+      final ctrl = await _launch(tester);
+      expect(
+        tester.getCenter(find.byTooltip('Context usage')).dx,
+        greaterThan(325),
+      );
+      await tester.tap(find.byTooltip('Context usage'));
+      await settle(tester);
+      expect(find.text('24% used'), findsOneWidget);
+      expect(find.text('48,000 / 200,000'), findsOneWidget);
+      expect(find.text('152,000'), findsOneWidget);
+      expect(find.text('526,000'), findsOneWidget);
+      expect(find.text('Session cost'), findsNothing);
+      expect(find.text('642,313 tokens'), findsOneWidget);
+      await tester.tapAt(const Offset(3, 3));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Work mode'));
+      await settle(tester);
+      await tester.tap(find.text('Plan'));
+      await settle(tester);
+      expect(ctrl.requests.last.$2['text'], 'plan');
+      await tester.tap(find.byTooltip('Add files or context'));
+      await settle(tester);
+      await tester.tap(find.text('Command'));
+      await settle(tester);
+      expect(find.text('/review'), findsOneWidget);
+      await tester.tap(find.text('/review'));
+      await settle(tester);
+      expect(find.text('/review '), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'model browsing is local and changing a login requires an explicit choice',
+    (tester) async {
+      final ctrl = await _launch(tester);
+      ctrl.previewData();
+      await settle(tester);
+      await tester.tap(find.byTooltip('Model & provider'));
+      await settle(tester);
+      expect(ctrl.requests, isEmpty);
+      await tester.tap(find.text('OpenCode'));
+      await settle(tester);
+      expect(find.text('Use CLI login'), findsOneWidget);
+      await tester.tap(find.text('Claude Code'));
+      await settle(tester);
+      expect(find.text('Sonnet'), findsOneWidget);
+      expect(ctrl.requests, isEmpty);
+      await tester.tap(find.text('Sonnet'));
+      await settle(tester);
+      await tester.tap(find.text('Cancel'));
+      await settle(tester);
+      expect(ctrl.requests, isEmpty);
+      await tester.tap(find.byTooltip('Model & provider'));
+      await settle(tester);
+      await tester.enterText(find.byType(TextField).last, 'claude opus');
+      await settle(tester);
+      expect(find.text('Sonnet'), findsNothing);
+      await tester.tap(find.text('Opus'));
+      await settle(tester);
+      await tester.tap(find.text('Switch'));
+      await settle(tester);
+      expect(ctrl.requests.last.$1, 'chat/providers');
+      expect(ctrl.requests.last.$2['select'], {
+        'provider': 'claude',
+        'profile': 'work',
+        'model': 'opus',
+        'version': 1,
+      });
+    },
+  );
+
+  testWidgets('a narrow running chat keeps the effort name and agent status', (
+    tester,
+  ) async {
+    final ctrl = await _launch(tester);
+    ctrl.running = true;
+    ctrl.chat['ready'] = false;
+    ctrl.previewData();
+    tester.view.physicalSize = const Size(360, 760);
+    await settle(tester);
+    expect(find.byTooltip('Stop turn'), findsOneWidget);
+    expect(find.text('XHigh'), findsOneWidget);
+    expect(find.text('24%'), findsOneWidget);
+    await tester.tap(find.text('2 running'));
+    await settle(tester);
+    expect(find.text('Waiting'), findsOneWidget);
+    expect(find.text('Running'), findsNWidgets(2));
+    await tester.tap(find.byTooltip('Close agents'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Model & provider'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField).last, 'opencode');
+    await settle(tester);
+    await tester.tap(find.text('OpenCode').last);
+    await settle(tester);
+    await tester.tap(find.text('Use CLI login'));
+    await settle(tester);
+    expect(find.text('Switch'), findsNothing);
+    expect(ctrl.requests, isEmpty);
+  });
+
+  testWidgets(
+    'landscape keyboard leaves the editor and submit action accessible',
+    (tester) async {
+      await _launch(tester);
+      tester.view.physicalSize = const Size(640, 360);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 188);
+      await settle(tester);
+      expect(find.byType(TextField).hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Queue follow-up').hitTestable(), findsOneWidget);
+      tester.view.viewInsets = const FakeViewPadding();
+      await settle(tester);
+      expect(find.byTooltip('Context usage').hitTestable(), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'choosing a model on this login discards incompatible effort and keeps the draft',
+    (tester) async {
+      final ctrl = await _launch(tester);
+      ctrl.previewData();
+      await settle(tester);
+      await tester.tap(find.byTooltip('Model & provider'));
+      await settle(tester);
+      await tester.tap(find.text('account1'));
+      await settle(tester);
+      await tester.tap(find.text('account2'));
+      await settle(tester);
+      expect(find.text('GPT-6-Luna'), findsOneWidget);
+      await tester.tap(find.text('account2'));
+      await settle(tester);
+      await tester.tap(find.text('account1'));
+      await settle(tester);
+      await tester.tap(find.text('GPT-6.2-Sol'));
+      await settle(tester);
+      expect(ctrl.requests.last.$2['text'], '[5,"account1","sol",null]');
+    },
+  );
+
+  testWidgets(
+    'agents stay on the same report during live reordering, search, swipe and back',
+    (tester) async {
+      final ctrl = await _launch(tester);
+      ctrl.previewData();
+      await settle(tester);
+      await tester.tap(find.text('2 running'));
+      await settle(tester);
+      expect(find.text('In progress · 3'), findsOneWidget);
+      expect(find.text('History · 7'), findsOneWidget);
+      await tester.tap(find.text('Review pipeline history'));
+      await settle(tester);
+      expect(find.text('Reading workflow results'), findsOneWidget);
+      await tester.tap(find.byTooltip('Next agent'));
+      await settle(tester);
+      expect(find.text('Question for main agent'), findsOneWidget);
+      final task = rows(
+        ctrl.chat['agents'],
+      ).firstWhere((t) => t['key'] == 'nested');
+      task['tone'] = 'done';
+      task['label'] = 'Completed';
+      task['report'] = 'The new report';
+      ctrl.transcript(rows(ctrl.chat['items']));
+      await settle(tester);
+      expect(find.text('Report'), findsOneWidget);
+      await tester.drag(find.byType(PageView).last, const Offset(-320, 0));
+      await settle(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('4 / 10'), findsOneWidget);
+      expect(find.byTooltip('Copy report').hitTestable(), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(find.text('History · 8'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).last, 'caching');
+      await settle(tester);
+      expect(find.text('History · 1'), findsOneWidget);
+      await tester.tap(find.text('Inspect caching'));
+      await settle(tester);
+      expect(find.text('1 / 1'), findsOneWidget);
+      await tester.tap(find.byTooltip('All agents'));
+      await settle(tester);
+      expect(find.text('caching'), findsOneWidget);
+      expect(ctrl.requests, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'empty context, a legacy desktop and a stale picker skip unsafe updates',
+    (tester) async {
+      final ctrl = await _launch(tester);
+      ctrl.chat.remove('context');
+      ctrl.transcript(rows(ctrl.chat['items']));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Context usage'));
+      await settle(tester);
+      expect(
+        find.text('Context size unavailable for this session.'),
+        findsOneWidget,
+      );
+      await tester.tapAt(const Offset(3, 3));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Model & provider'));
+      await settle(tester);
+      expect(find.text('GPT-6.3 Astra').last, findsOneWidget);
+      ctrl.chat['thread'] = 'other-thread';
+      ctrl.transcript(rows(ctrl.chat['items']));
+      await settle(tester);
+      expect(find.text('Session closed'), findsOneWidget);
+      expect(ctrl.requests, isEmpty);
+    },
+  );
+  testWidgets(
+    'model and agent panels fit narrow screens, large text and keyboards',
+    (tester) async {
+      final ctrl = await _launch(tester);
+      ctrl.previewData();
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      tester.view.physicalSize = const Size(320, 568);
+      await settle(tester);
+      await tester.tap(find.byTooltip('Model & provider'));
+      await settle(tester);
+      for (final size in [
+        const Size(320, 568),
+        const Size(640, 360),
+        const Size(800, 1024),
+      ]) {
+        tester.view.physicalSize = size;
+        tester.view.viewInsets = const FakeViewPadding(bottom: 188);
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+      }
+      tester.view.viewInsets = const FakeViewPadding();
+      await tester.tapAt(const Offset(4, 4));
+      await settle(tester);
+      tester.view.physicalSize = const Size(320, 568);
+      await settle(tester);
+      await tester.tap(find.text('2 running'));
+      await settle(tester);
+      await tester.tap(find.text('Review navigation'));
+      await settle(tester);
+      expect(find.text('1 / 10'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'read-only agents, orphan rows and cycles remain searchable without duplicating entries',
+    (tester) async {
+      final ctrl = await _launch(tester, locked: true);
+      ctrl.chat['agents'] = [
+        for (final (id, parent) in [('a', 'b'), ('b', 'a'), ('c', 'missing')])
+          {
+            'key': id,
+            'title': 'Test $id',
+            'parent_key': parent,
+            'provider': 'codex',
+            'tone': 'quiet',
+            'state': 'unconfirmed',
+            'label': 'Unknown',
+            'partial': true,
+          },
+      ];
+      ctrl.transcript(rows(ctrl.chat['items']));
+      await settle(tester);
+      expect(find.byTooltip('Model & provider'), findsNothing);
+      await tester.tap(find.text('Agents · 3'));
+      await settle(tester);
+      expect(find.text('History · 3'), findsOneWidget);
+      for (final id in ['a', 'b', 'c']) {
+        expect(find.text('Test $id'), findsOneWidget);
+      }
+      await tester.tap(find.text('Test a'));
+      await settle(tester);
+      expect(find.textContaining('Partial report'), findsOneWidget);
+      expect(ctrl.requests, isEmpty);
+    },
+  );
   final out = Platform.environment['TC_NATIVE_SHOTS'];
   if (out != null) {
     testWidgets('native preview', (tester) async {
@@ -650,8 +1048,28 @@ void main() {
         });
       }
 
+      ctrl.previewData();
+      await settle(tester);
+      // Check the toolbar with the bundled font used on Android.
+      expect(find.text('Agents').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('1 queued').hitTestable(), findsOneWidget);
       await picture('chat-dark');
-      await tester.tap(find.text('GPT-6.3 Astra · high'));
+      await tester.tap(find.byTooltip('Model & provider'));
+      await picture('model-picker');
+      await tester.tapAt(const Offset(4, 4));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Context usage'));
+      await picture('context');
+      await tester.tapAt(const Offset(4, 4));
+      await settle(tester);
+      await tester.tap(find.text('2 running'));
+      await picture('agents');
+      await tester.tap(find.text('Verify pipeline filters'));
+      await picture('agent-report');
+      await tester.tap(find.byTooltip('Close agents'));
+      await settle(tester);
+
+      await tester.tap(find.byTooltip('Reasoning effort'));
       await picture('effort');
       await tester.tapAt(const Offset(4, 4));
       await settle(tester);

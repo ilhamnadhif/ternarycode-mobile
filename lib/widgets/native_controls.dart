@@ -1,94 +1,6 @@
 part of 'native_workspace.dart';
 
 extension _Controls on _WorkspaceState {
-  void showAgents() {
-    sheet<void>('Agents', (ctx) {
-      final tasks = rows(chat['agents']);
-      final grouped = <bool, List<Json>>{true: [], false: []};
-      for (final t in tasks) {
-        grouped[!['done', 'error'].contains(t['tone'])]!.add(t);
-      }
-      return [
-        for (final group in grouped.entries)
-          if (group.value.isNotEmpty) ...[
-            Text(
-              '${group.key ? 'In progress' : 'History'} · ${group.value.length}',
-              style: SlateTypography.body2(c),
-            ),
-            for (final task in group.value)
-              ExpansionTile(
-                key: ValueKey(task['key']),
-                tilePadding: EdgeInsets.zero,
-                leading: _statusIcon(c, task['tone']),
-                title: Text(
-                  task['title'] ?? '',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                subtitle: Text(
-                  [
-                    task['label'],
-                    task['provider'],
-                    task['model'],
-                    if (task['seconds'] != null) '${task['seconds']}s',
-                  ].where((v) => v != null && v != '').join(' · '),
-                  style: TextStyle(color: c.text2, fontSize: 12),
-                ),
-                expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                childrenPadding: const EdgeInsets.only(bottom: 16),
-                children: [
-                  if (task['parent_key'] != null)
-                    Text(
-                      'Parent · ${tasks.where((a) => a['key'] == task['parent_key']).firstOrNull?['title'] ?? task['parent_key']}',
-                    ),
-                  for (final k in [
-                    'kind',
-                    'workspace',
-                    'branch',
-                    'usage',
-                    'visibility',
-                  ])
-                    if ((task[k] ?? '') != '')
-                      Text(task[k], style: SlateTypography.body2(c)),
-                  for (final turn in (task['history'] as List? ?? const []))
-                    if (turn is List && turn.length == 2) ...[
-                      Text(
-                        turn[0] == true ? 'Main session' : 'Agent',
-                        style: SlateTypography.body2(c),
-                      ),
-                      rich(turn[1]),
-                    ],
-                  if ((task['brief'] ?? '') != '') rich(task['brief']),
-                  for (final step in rows(task['activity']))
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      leading: _statusIcon(
-                        c,
-                        step['failed'] == true
-                            ? 'error'
-                            : step['running'] == true
-                            ? 'running'
-                            : 'done',
-                      ),
-                      title: Text(step['label'] ?? ''),
-                    ),
-                  for (final k in ['question', 'answer', 'response', 'report'])
-                    if ((task[k] ?? '') != '' &&
-                        !(k == 'response' && task[k] == task['report'])) ...[
-                      const SizedBox(height: 10),
-                      Text(k.toUpperCase(), style: SlateTypography.body2(c)),
-                      rich(task[k]),
-                    ],
-                ],
-              ),
-          ],
-      ];
-    });
-  }
-
   Future<void> showPlan() async {
     final approved = await sheet<String>('Plan', (ctx) {
       final plan = rows(chat['plan']);
@@ -197,9 +109,6 @@ extension _Controls on _WorkspaceState {
 
   Future<void> details() async {
     final result = await sheet<String>('Session details', (ctx) {
-      final usage = chat['context'] as Json? ?? {};
-      final used = usage['used'] ?? 0;
-      final window = usage['window'] ?? 0;
       return [
         SelectableText(
           pane.displayTitle,
@@ -210,14 +119,6 @@ extension _Controls on _WorkspaceState {
           style: SlateTypography.body2(c),
         ),
         const SizedBox(height: 16),
-        if (window > 0)
-          LinearProgressIndicator(value: (used / window).clamp(0.0, 1.0)),
-        Text(
-          [
-            if (window > 0) '$used / $window context',
-            if (usage['total'] != null) '${usage['total']} tokens',
-          ].join(' · '),
-        ),
         if (writable &&
             chat['branch_source'] == true &&
             chat['has_turns'] == true)
@@ -268,186 +169,6 @@ extension _Controls on _WorkspaceState {
       } catch (e) {
         notice(e);
       }
-    }
-  }
-
-  Future<void> configure() async {
-    final driver = chat['driver'];
-    final profile = pane.profile;
-    final models = rows(chat['models']);
-    String? model = chat['model'];
-    String? effort = chat['effort'];
-    final result = await sheet<(String, String)>(
-      'Model & account',
-      (ctx) => [
-        StatefulBuilder(
-          builder: (ctx, update) {
-            final selected = models.where((m) => m['id'] == model).firstOrNull;
-            final levels = strings(selected?['efforts'] ?? chat['efforts']);
-            final profiles = ctrl.snapshot.profiles.where(
-              (p) => p.ready && p.agentKey == pane.agentKey,
-            );
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (pane.supportsProfiles && profiles.isNotEmpty) ...[
-                  Text('Account', style: SlateTypography.body2(c)),
-                  for (final account in profiles)
-                    ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(account.name),
-                      selected: profile == account.id,
-                      trailing: profile == account.id
-                          ? const Icon(Icons.check)
-                          : null,
-                      onTap: profile == account.id
-                          ? null
-                          : () => Navigator.pop(ctx, ('account', account.id)),
-                    ),
-                  const Divider(),
-                ],
-                for (final m in models)
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(m['label'] ?? m['id']),
-                    selected: m['id'] == model,
-                    trailing: m['id'] == model ? const Icon(Icons.check) : null,
-                    onTap: () => update(() {
-                      model = m['id'];
-                      final supported = strings(m['efforts']);
-                      if (!supported.contains(effort)) effort = null;
-                    }),
-                  ),
-                if (levels.isNotEmpty) ...[
-                  Text('Reasoning effort', style: SlateTypography.body2(c)),
-                  for (final (index, level) in levels.indexed)
-                    ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      selected: effort == level,
-                      leading: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          for (int i = 0; i < levels.length; i++)
-                            Container(
-                              width: 3,
-                              height: 5 + 2.0 * i,
-                              margin: const EdgeInsets.only(right: 2),
-                              decoration: BoxDecoration(
-                                color: i <= index ? c.accentText : c.lineStrong,
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            ),
-                        ],
-                      ),
-                      title: Text(
-                        level == 'xhigh'
-                            ? 'Extra High'
-                            : '${level[0].toUpperCase()}${level.substring(1)}',
-                      ),
-                      trailing: effort == level
-                          ? const Icon(Icons.check)
-                          : null,
-                      onTap: () => update(() => effort = level),
-                    ),
-                ],
-                if (models.isNotEmpty || levels.isNotEmpty)
-                  FilledButton(
-                    onPressed:
-                        !ready ||
-                            (model == chat['model'] && effort == chat['effort'])
-                        ? null
-                        : () {
-                            if (selected == null && effort != null) {
-                              Navigator.pop(ctx, ('effort', effort!));
-                              return;
-                            }
-                            if (selected != null) {
-                              Navigator.pop(ctx, (
-                                'configure',
-                                jsonEncode([
-                                  driver,
-                                  profile,
-                                  model,
-                                  levels.contains(effort) ? effort : null,
-                                ]),
-                              ));
-                            }
-                          },
-                    child: const Text('Apply'),
-                  ),
-              ],
-            );
-          },
-        ),
-      ],
-    );
-    if (!mounted ||
-        result == null ||
-        !writable ||
-        profile != pane.profile ||
-        driver != chat['driver']) {
-      return;
-    }
-    if (result.$1 == 'account') {
-      if (await confirm(
-            'Switch account?',
-            'Use ${result.$2} for this session?',
-            'Switch',
-          ) &&
-          mounted &&
-          writable &&
-          chat['driver'] == driver) {
-        await ctrl.switchProfile(pane.id, result.$2);
-      }
-    } else if (ready) {
-      await action(result.$1, result.$2);
-    }
-  }
-
-  Future<void> modes() async {
-    final driver = chat['driver'];
-    final mode = await sheet<Json>(
-      'Mode & permissions',
-      (ctx) => [
-        for (final m in rows(chat['modes']))
-          ListTile(
-            leading: Icon(
-              m['bypass'] == true
-                  ? Icons.shield_outlined
-                  : m['id'] == 'plan'
-                  ? Icons.checklist
-                  : Icons.verified_user_outlined,
-            ),
-            selected: m['id'] == chat['mode'],
-            title: Text(m['label'] ?? m['id']),
-            trailing: m['id'] == chat['mode'] ? const Icon(Icons.check) : null,
-            onTap: () => Navigator.pop(ctx, m),
-          ),
-      ],
-    );
-    if (!mounted ||
-        mode == null ||
-        mode['id'] == chat['mode'] ||
-        !ready ||
-        driver != chat['driver']) {
-      return;
-    }
-    if (mode['bypass'] == true) {
-      if (await confirm(
-            'Enable bypass?',
-            'The agent can run commands and modify files without asking for approval.',
-            'Enable bypass',
-          ) &&
-          mounted &&
-          ready) {
-        await action('confirm-bypass', jsonEncode([driver, mode['id']]));
-      }
-    } else {
-      await action('mode', mode['id']);
     }
   }
 
@@ -583,16 +304,7 @@ extension _Controls on _WorkspaceState {
     await d.write(operation);
   }
 
-  Widget composer(ChatDraft d, bool compact) {
-    final model = [
-      chat['model_label'] ?? chat['model'] ?? pane.label,
-      ?chat['effort'],
-    ].join(' · ');
-    final modesAvailable = rows(chat['modes']).isNotEmpty;
-    final canConfigure =
-        rows(chat['models']).isNotEmpty ||
-        strings(chat['efforts']).isNotEmpty ||
-        pane.supportsProfiles;
+  Widget composer(ChatDraft d, bool compact, bool tiny) {
     final queue = running || (chat['queued'] ?? 0) > 0;
     return Padding(
       padding: EdgeInsets.fromLTRB(8, 2, 8, compact ? 2 : 6),
@@ -675,7 +387,9 @@ extension _Controls on _WorkspaceState {
             decoration: BoxDecoration(
               color: c.composer,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: c.lineStrong),
+              border: Border.all(
+                color: focus.hasFocus ? c.accent : c.lineStrong,
+              ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -724,7 +438,7 @@ extension _Controls on _WorkspaceState {
                   controller: d.editor,
                   textDirection: messageDirection(d.editor.text),
                   focusNode: focus,
-                  readOnly: d.sending,
+                  readOnly: d.sending || applying,
                   keyboardType: TextInputType.multiline,
                   minLines: 1,
                   maxLines: compact ? 2 : 5,
@@ -751,36 +465,13 @@ extension _Controls on _WorkspaceState {
                   child: Row(
                     children: [
                       IconButton(
-                        tooltip: 'Attach files',
-                        onPressed: d.sending ? null : attach,
-                        icon: const Icon(Icons.add_rounded, size: 22),
+                        tooltip: 'Add files or context',
+                        onPressed: d.sending || applying
+                            ? null
+                            : () => addContext(d),
+                        icon: const Icon(Icons.add_rounded, size: 23),
                       ),
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: link(
-                            Icons.tune_rounded,
-                            model,
-                            canConfigure && (ready || pane.rateLimit != null)
-                                ? configure
-                                : null,
-                          ),
-                        ),
-                      ),
-                      if (modesAvailable)
-                        IconButton(
-                          tooltip: chat['mode_label'] ?? 'Mode & permissions',
-                          icon: Icon(
-                            chat['mode'] == 'plan'
-                                ? Icons.checklist
-                                : chat['bypass'] == true
-                                ? Icons.gpp_maybe_outlined
-                                : Icons.gpp_good_outlined,
-                            size: 21,
-                            color: chat['bypass'] == true ? c.input : null,
-                          ),
-                          onPressed: ready ? modes : null,
-                        ),
+                      Expanded(child: modelControls(d)),
                       if (running)
                         IconButton(
                           tooltip: 'Stop turn',
@@ -790,7 +481,9 @@ extension _Controls on _WorkspaceState {
                         ),
                       IconButton.filled(
                         tooltip: queue ? 'Queue follow-up' : 'Send prompt',
-                        onPressed: d.canSubmit ? () => submit(d) : null,
+                        onPressed: d.canSubmit && !applying
+                            ? () => submit(d)
+                            : null,
                         icon: d.sending
                             ? const SizedBox.square(
                                 dimension: 16,
@@ -811,6 +504,7 @@ extension _Controls on _WorkspaceState {
               ],
             ),
           ),
+          if (!tiny || MediaQuery.viewInsetsOf(context).bottom == 0) metadata(),
         ],
       ),
     );

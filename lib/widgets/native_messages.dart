@@ -459,6 +459,7 @@ Widget _statusIcon(SlateColors c, dynamic status) {
     'done' => (Icons.check_circle_outline_rounded, c.done),
     'error' || 'failed' => (Icons.error_outline, c.failed),
     'waiting' => (Icons.help_outline, c.input),
+    'quiet' => (Icons.schedule_rounded, c.text2),
     _ => (Icons.radio_button_unchecked, c.text3),
   };
   return Icon(icon, size: 17, color: color);

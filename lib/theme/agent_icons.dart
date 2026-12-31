@@ -158,13 +158,15 @@ class StatusPill extends StatelessWidget {
 
 /// 22×22 rounded square holding the authentic agent brand logo.
 class AgentTile extends StatelessWidget {
-  const AgentTile({super.key, required this.agent, this.size = 22});
+  const AgentTile({super.key, required this.agent, this.size = 22, this.plain = false});
 
   final String agent;
   final double size;
+  final bool plain;
 
   static String normalizeAgent(String? raw) {
     final v = (raw ?? '').toLowerCase();
+    if (v.contains('copilot')) return 'copilot';
     if (v.contains('claude')) return 'claude';
     if (v.contains('codex') || v.contains('chatgpt') || v.contains('openai')) {
       return 'codex';
@@ -180,7 +182,7 @@ class AgentTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.slate;
     final kind = normalizeAgent(agent);
-    final inner = size * 0.60;
+    final inner = plain ? size : size * 0.60;
 
     Widget child;
     if (kind == 'claude') {
@@ -210,6 +212,8 @@ class AgentTile extends StatelessWidget {
         height: inner,
         fit: BoxFit.contain,
       );
+    } else if (kind == 'copilot') {
+      child = Icon(PhosphorIconsRegular.githubLogo, size: inner, color: c.text);
     } else if (kind == 'devin') {
       child = Icon(PhosphorIconsRegular.robot, size: inner, color: c.text2);
     } else if (kind == 'gemini') {
@@ -218,6 +222,7 @@ class AgentTile extends StatelessWidget {
       child = Icon(PhosphorIconsRegular.terminalWindow, size: inner, color: c.text2);
     }
 
+    if (plain) return SizedBox.square(dimension: size, child: child);
     return Container(
       width: size,
       height: size,

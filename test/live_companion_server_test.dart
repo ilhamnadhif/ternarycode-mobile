@@ -239,7 +239,7 @@ void main() {
       }
 
       if (req.method == 'POST') {
-        if (path.endsWith('/input')) {
+        if (path.endsWith('/input') || path == '/api/chat/providers') {
           await delayInput?.future;
           if (rejectEnter && jsonDecode(bodyStr)['enter'] == true) {
             req.response
@@ -833,6 +833,75 @@ Enter to confirm · Esc to cancel
     ctrl.dispose();
   });
 
+  test('legacy desktop selects the requested model only on the replacement driver', () async {
+    final ctrl = AppController(api: CompanionApi(), storage: InMemoryStorageService(),
+        notifications: NoopNotificationService());
+    addTearDown(ctrl.dispose);
+    await ctrl.init();
+    expect(await ctrl.pairHost(rawUrl: baseUrl, code: expectedPairCode, deviceName: 'Pixel'), isNull);
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    final base = (currentSnapshot['panes'] as List).first as Map<String, dynamic>;
+    Future<void> emit(String profile, int driver, {bool ready = true}) async {
+      pushSse({...currentSnapshot, 'panes': [
+        {...base, 'profile': profile, 'status': 'active', 'chat': {
+          'thread': 'thread-$driver', 'driver': driver, 'ready': ready, 'items': [],
+          'models': [{'id': 'sonnet'}],
+        }}
+      ]});
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+    }
+    await emit('claude1', 1);
+    ctrl.focusPane(1);
+    final pending = ctrl.switchProfile(1, 'claude2', model: 'sonnet');
+    for (int i = 0; i < 30 && receivedActions.isEmpty; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    expect(receivedActions.single['path'], '/api/pane/1/switch-profile');
+    await emit('claude2', 2, ready: false);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(receivedActions, hasLength(1));
+    await emit('claude2', 2);
+    await pending;
+    expect(receivedActions, hasLength(2));
+    expect(receivedActions.last['path'], '/api/pane/1/input');
+    expect(receivedActions.last['body'], {
+      'action': 'configure', 'text': jsonEncode([2, 'claude2', 'sonnet', null]), 'enter': false,
+    });
+  });
+
+  test('an early SSE login update must match the requested account and provider', () async {
+    final ctrl = AppController(api: CompanionApi(), storage: InMemoryStorageService(),
+        notifications: NoopNotificationService());
+    addTearDown(ctrl.dispose);
+    await ctrl.init();
+    expect(await ctrl.pairHost(rawUrl: baseUrl, code: expectedPairCode, deviceName: 'Pixel'), isNull);
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    final base = (currentSnapshot['panes'] as List).first as Map<String, dynamic>;
+    Future<void> emit(String thread, String profile) async {
+      pushSse({...currentSnapshot, 'panes': [
+        {...base, 'profile': profile, 'chat': {'thread': thread, 'ready': true, 'items': []}}
+      ]});
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+    }
+    for (final match in [true, false]) {
+      await emit('source', 'claude1');
+      final held = delayInput = Completer<void>();
+      final action = ctrl.workspaceRequest(ctrl.hostEpoch, ctrl.selectedPane!, 'chat/providers', {
+        'pane': 1, 'thread': 'source',
+        'select': {'provider': 'claude', 'profile': 'claude2', 'version': 7},
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await emit('replacement', match ? 'claude2' : 'other');
+      held.complete();
+      if (match) {
+        expect((await action)['ok'], isTrue);
+      } else {
+        await expectLater(action, throwsA(isA<CompanionApiException>()));
+      }
+    }
+    expect(receivedActions, hasLength(2));
+  });
+
   test('native chats stay bound to the original thread, pane and paired host', () async {
     final ctrl = AppController(api: CompanionApi(), storage: InMemoryStorageService(),
         notifications: NoopNotificationService());
@@ -856,14 +925,21 @@ Enter to confirm · Esc to cancel
     await ctrl.workspaceRequest(epoch, pane, 'draft', body);
     expect(receivedActions.single['path'], '/api/draft');
     expect(receivedActions.single['body'], body);
+    final pick = {'pane': pane.id, 'thread': 'first', 'select': {'provider': 'copilot', 'version': 5}};
+    await ctrl.workspaceRequest(epoch, pane, 'chat/providers', pick);
+    expect(receivedActions.last['path'], '/api/chat/providers');
+    expect(receivedActions.last['body'], pick);
     final rejected = throwsA(isA<CompanionApiException>());
+    await expectLater(ctrl.workspaceRequest(epoch, pane, 'chat/providers', {...pick, 'thread': 'stale'}), rejected);
     await expectLater(ctrl.workspaceRequest(epoch, pane, 'draft', {...body, 'pane': 99}), rejected);
     await expectLater(ctrl.workspaceRequest(epoch+1, pane, 'draft', body), rejected);
     await emitChat('first', locked: true);
     await expectLater(ctrl.workspaceRequest(epoch, pane, 'draft', body), rejected);
+    await expectLater(ctrl.workspaceRequest(epoch, pane, 'chat/providers', pick), rejected);
     await emitChat('next');
     await expectLater(ctrl.workspaceRequest(epoch, pane, 'draft', body), rejected);
-    expect(receivedActions, hasLength(1));
+    await expectLater(ctrl.workspaceRequest(epoch, pane, 'chat/providers', pick), rejected);
+    expect(receivedActions, hasLength(2));
   });
 
   test('agent questions from the desktop: one notification each, answer payloads, stale answers', () async {
