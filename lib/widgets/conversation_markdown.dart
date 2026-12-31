@@ -21,10 +21,19 @@ TextDirection messageDirection(String text) {
 }
 
 class ConversationMarkdown extends StatelessWidget {
-  const ConversationMarkdown(this.text, {super.key, this.compact = false});
+  const ConversationMarkdown(
+    this.text, {
+    super.key,
+    this.compact = false,
+    this.fitContent = false,
+  });
 
   final String text;
   final bool compact;
+  final bool fitContent;
+
+  static TextDirection _paragraphDirection(InlineSpan span) =>
+      messageDirection(span.toPlainText(includeSemanticsLabels: false));
 
   static Future<void> _open(BuildContext context, String? target) async {
     final uri = Uri.tryParse(target ?? '');
@@ -81,7 +90,7 @@ class ConversationMarkdown extends StatelessWidget {
       fontFamilyFallback: SlateTypography.fallback,
       color: c.text,
       fontSize: compact ? 13 : 15,
-      height: 1.52,
+      height: 1.44,
       letterSpacing: 0,
     );
     final mono = SlateTypography.data(
@@ -94,10 +103,9 @@ class ConversationMarkdown extends StatelessWidget {
       child: MarkdownBody(
         data: text,
         selectable: true,
-        fitContent: false,
+        fitContent: fitContent,
         softLineBreak: true,
-        paragraphDirectionBuilder: (span) =>
-            messageDirection(span.toPlainText(includeSemanticsLabels: false)),
+        paragraphDirectionBuilder: _paragraphDirection,
         builders: {'pre': _CodeBuilder()},
         // Remote Markdown never fetches arbitrary images. Published attachments
         // are resolved by message ID through the authenticated Companion API.
@@ -115,8 +123,9 @@ class ConversationMarkdown extends StatelessWidget {
           h5: prose.copyWith(fontWeight: FontWeight.w600),
           h6: prose.copyWith(fontWeight: FontWeight.w600, color: c.text2),
           strong: const TextStyle(fontWeight: FontWeight.w600),
-          blockSpacing: compact ? 6 : 10,
-          listIndent: 21,
+          blockSpacing: 6,
+          listIndent: 18,
+          listBulletPadding: const EdgeInsets.only(right: 3),
           listBullet: prose.copyWith(color: c.text2),
           a: TextStyle(
             color: c.accentText,
@@ -262,13 +271,27 @@ class _CodeBlock extends StatelessWidget {
             ),
           ),
           Divider(height: 1, color: c.lineSubtle),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.all(12),
-            child: SelectableText.rich(_highlight(c)),
-          ),
+          ScrollableCodeText(_highlight(c), padding: const EdgeInsets.all(10)),
         ],
       ),
     );
   }
+}
+
+/// Keep selection outside the scroll view. On Android a selectable child
+/// otherwise claims horizontal swipes before the scroll view sees them.
+class ScrollableCodeText extends StatelessWidget {
+  const ScrollableCodeText(this.text, {super.key, this.padding});
+
+  final TextSpan text;
+  final EdgeInsetsGeometry? padding;
+
+  @override
+  Widget build(BuildContext context) => SelectionArea(
+    child: SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: padding,
+      child: Text.rich(text, textDirection: TextDirection.ltr),
+    ),
+  );
 }

@@ -34,8 +34,9 @@ class SessionHeader extends StatelessWidget {
     final name = host?.name ?? 'No host';
     final prefix = '${host?.hostOs} · ';
     final narrow = MediaQuery.sizeOf(context).width < 365;
+    final chat = pane.chat != null;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      padding: EdgeInsets.symmetric(horizontal: 6, vertical: chat ? 2 : 4),
       child: Row(
         children: [
           if (pane.chat?['repository'] == true && !pane.readOnly)
@@ -106,7 +107,7 @@ class SessionHeader extends StatelessWidget {
                             ),
                             Text(
                               pane.displayTitle,
-                              maxLines: 2,
+                              maxLines: chat ? 1 : 2,
                               overflow: TextOverflow.ellipsis,
                               style: SlateTypography.body2(c),
                             ),

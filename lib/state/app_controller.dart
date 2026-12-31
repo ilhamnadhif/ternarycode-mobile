@@ -56,7 +56,7 @@ class AppController extends ChangeNotifier {
   ApkReleaseInfo? _availableUpdate;
   ApkReleaseInfo? get availableUpdate => _availableUpdate;
 
-  String _appVersion = '0.6.1';
+  String _appVersion = '0.6.2';
   String get appVersion => _appVersion;
 
   bool _bootstrapped = false;

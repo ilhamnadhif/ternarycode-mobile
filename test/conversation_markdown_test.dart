@@ -64,7 +64,6 @@ void main() {
           '✅',
           '项目文件',
           'الصور',
-          '文档',
           '日本語',
           '한국어',
           'हिन्दी',
@@ -80,16 +79,38 @@ void main() {
               (w.data ?? w.textSpan!.toPlainText()).startsWith('تم حفظ'),
         );
         expect(Directionality.of(tester.element(arabic)), TextDirection.rtl);
-        final code = find.byWidgetPredicate(
-          (w) =>
-              w is SelectableText &&
-              (w.data ?? w.textSpan!.toPlainText()).startsWith('final folder'),
+        final code = find.descendant(
+          of: find.byType(ScrollableCodeText),
+          matching: find.byType(RichText),
+        );
+        expect(
+          tester.widget<RichText>(code).text.toPlainText(),
+          'final folder = "文档";\nprint(folder);',
         );
         expect(Directionality.of(tester.element(code)), TextDirection.ltr);
         expect(tester.takeException(), isNull);
       },
     );
   }
+  testWidgets('long code supports horizontal drag and long-press selection', (
+    tester,
+  ) async {
+    final line = 'final answer = ${'longName + ' * 20}last;';
+    await _render(tester, '```dart\n$line\n```');
+    final scrollable = find.byWidgetPredicate(
+      (w) => w is Scrollable && w.axisDirection == AxisDirection.right,
+    );
+    final position = tester.state<ScrollableState>(scrollable).position;
+    expect(position.maxScrollExtent, greaterThan(0));
+    await tester.drag(scrollable, const Offset(-145, 0));
+    await tester.pumpAndSettle();
+    expect(position.pixels, greaterThan(0));
+    await tester.longPressAt(tester.getCenter(scrollable));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('copy code preserves punctuation and non-ASCII characters', (
     tester,
   ) async {

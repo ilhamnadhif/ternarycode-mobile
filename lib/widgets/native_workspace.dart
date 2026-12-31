@@ -48,6 +48,10 @@ class _WorkspaceState extends State<NativeWorkspace> {
   final scroll = ScrollController();
   final focus = FocusNode();
   final history = <int, Json>{};
+  // An ExpansionTile with a PageStorageKey shares its bool with the nested
+  // scroll positions in selectable targets and diffs, which expect a double.
+  // Keep expansion on this thread instead, including when a row is recycled.
+  final expandedSteps = <int>{};
   final thumbnails = <Object, Future<ChatFile>>{};
   bool more = false,
       loading = false,
@@ -80,6 +84,7 @@ class _WorkspaceState extends State<NativeWorkspace> {
     final items = rows(chat['items']);
     if (items.isEmpty) {
       history.clear();
+      expandedSteps.clear();
       more = false;
       return;
     }
@@ -98,6 +103,7 @@ class _WorkspaceState extends State<NativeWorkspace> {
     for (final item in items) {
       history[item['id']] = item;
     }
+    expandedSteps.removeWhere((id) => history[id]?['role'] != 'tool');
   }
 
   @override
@@ -289,7 +295,7 @@ class _WorkspaceState extends State<NativeWorkspace> {
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: c.lineSubtle)),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
       child: Row(
         children: [
           Expanded(
@@ -442,7 +448,7 @@ class _WorkspaceState extends State<NativeWorkspace> {
             if (!tiny && pane.chat != null) _toolbar(),
             if (searching && !tiny)
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: TextField(
                   autofocus: true,
                   decoration: const InputDecoration(
@@ -456,7 +462,7 @@ class _WorkspaceState extends State<NativeWorkspace> {
             Expanded(
               child: pane.chat == null
                   ? SingleChildScrollView(
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.all(12),
                       child: SelectableText(pane.output),
                     )
                   : messages(),

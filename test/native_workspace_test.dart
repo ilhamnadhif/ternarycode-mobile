@@ -33,6 +33,12 @@ class _Desktop extends AppController {
         storage: InMemoryStorageService(),
         notifications: NoopNotificationService(),
       );
+  void transcript(List<Json> items) {
+    chat['items'] = items;
+    chat['older'] = false;
+    notifyListeners();
+  }
+
   bool locked = false;
   final requests = <(String, Json)>[];
   final chat = <String, dynamic>{
@@ -422,6 +428,140 @@ void main() {
       expect(ctrl.requests.last.$2['text'], '/review ');
     },
   );
+  testWidgets(
+    'expanded steps keep selectable targets and scrollable diffs across updates',
+    (tester) async {
+      final ctrl = await _launch(tester);
+      const path = 'lib/screens/projects_screen.dart';
+      final patch = '+ ${'0123456789' * 12}\n- old value';
+      final tools = [
+        {'id': 1, 'role': 'user', 'text': 'Look at the app'},
+        {
+          'id': 2,
+          'role': 'tool',
+          'text': 'Read files',
+          'state': 'done',
+          'target': path,
+        },
+        {
+          'id': 3,
+          'role': 'tool',
+          'text': 'Review changes',
+          'state': 'running',
+          'diff': patch,
+        },
+      ];
+      ctrl.transcript(tools);
+      await settle(tester);
+      final tile = find.byType(ExpansionTile);
+      await tester.tap(tile);
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ErrorWidget), findsNothing);
+      expect(find.text(path), findsOneWidget);
+      final diff = find.descendant(
+        of: tile,
+        matching: find.byType(SingleChildScrollView),
+      );
+      expect(diff, findsOneWidget);
+      await tester.drag(diff, const Offset(-180, 0));
+      await settle(tester);
+      final horizontal = find.descendant(
+        of: diff,
+        matching: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.right,
+        ),
+      );
+      expect(
+        tester.state<ScrollableState>(horizontal).position.pixels,
+        greaterThan(0),
+      );
+
+      // A new message changes every index in the reversed list.
+      tools.last['state'] = 'done';
+      ctrl.transcript([
+        ...tools,
+        {'id': 4, 'role': 'assistant', 'text': 'Updated'},
+      ]);
+      await settle(tester);
+      expect(find.text(path), findsOneWidget);
+      expect(find.text('2 steps'), findsOneWidget);
+      await tester.tap(find.text('2 steps'));
+      await settle(tester);
+      expect(find.text(path), findsNothing);
+      await tester.tap(find.text('2 steps'));
+      await settle(tester);
+      expect(find.text(path), findsOneWidget);
+      await tester.longPressAt(tester.getTopLeft(diff) + const Offset(80, 7));
+      await settle(tester);
+      expect(find.text('Copy'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ErrorWidget), findsNothing);
+      expect(ctrl.requests, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'short conversations start below the toolbar and keep compact insets',
+    (tester) async {
+      final ctrl = await _launch(tester);
+      ctrl.transcript([
+        {'id': 1, 'role': 'user', 'text': 'Hello'},
+        {'id': 2, 'role': 'assistant', 'text': 'Hello there'},
+      ]);
+      await settle(tester);
+      final top = tester.getBottomLeft(find.byTooltip('Session details')).dy;
+      final user = tester.getRect(find.text('Hello', findRichText: true).first);
+      final response = tester.getRect(
+        find.text('Hello there', findRichText: true).first,
+      );
+      expect(user.top - top, inInclusiveRange(6, 24));
+      expect(user.left, greaterThan(195));
+      expect(response.left, 12);
+      expect(response.top - user.bottom, inInclusiveRange(8, 18));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'long transcripts stay lazy and retain expanded steps after scrolling',
+    (tester) async {
+      final ctrl = await _launch(tester);
+      ctrl.transcript([
+        for (var i = 1; i <= 180; i++)
+          {'id': i, 'role': 'assistant', 'text': 'Earlier message $i'},
+        {
+          'id': 181,
+          'role': 'tool',
+          'state': 'done',
+          'target': 'latest.dart',
+          'text': 'Read file',
+        },
+      ]);
+      await settle(tester);
+      expect(
+        find.byType(SelectableText, skipOffstage: false).evaluate().length,
+        lessThan(32),
+      );
+      await tester.tap(find.text('1 step'));
+      await settle(tester);
+      expect(find.text('latest.dart'), findsOneWidget);
+      final list = tester.widget<ListView>(
+        find.descendant(
+          of: find.byType(NativeWorkspace),
+          matching: find.byType(ListView),
+        ),
+      );
+      list.controller!.jumpTo(2100);
+      await settle(tester);
+      expect(find.text('latest.dart'), findsNothing);
+      await tester.tap(find.byTooltip('Latest'));
+      await settle(tester);
+      expect(find.text('latest.dart'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('read-only sessions cannot compose or mutate the queue', (
     tester,
   ) async {

@@ -173,8 +173,8 @@ extension _Transcript on _WorkspaceState {
       return Align(
         alignment: Alignment.centerRight,
         child: Container(
-          margin: const EdgeInsets.only(left: 30),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          margin: const EdgeInsets.only(left: 18),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
           decoration: BoxDecoration(
             color: c.userBubble,
             borderRadius: const BorderRadius.only(
@@ -188,7 +188,7 @@ extension _Transcript on _WorkspaceState {
             crossAxisAlignment: CrossAxisAlignment.end,
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (text.isNotEmpty) rich(text),
+              if (text.isNotEmpty) ConversationMarkdown(text, fitContent: true),
               for (final (i, name) in files.indexed)
                 fileTile(item, i, name, handle: item['images']?['$i']),
             ],
@@ -243,6 +243,7 @@ extension _Transcript on _WorkspaceState {
             ),
             IconButton(
               tooltip: 'Copy response',
+              visualDensity: VisualDensity.compact,
               icon: Icon(Icons.copy_outlined, size: 16, color: c.text3),
               onPressed: () => copy(text),
             ),
@@ -252,101 +253,43 @@ extension _Transcript on _WorkspaceState {
     );
   }
 
-  Widget statusIcon(dynamic status) {
-    final (icon, color) = switch (status) {
-      'live' || 'running' => (Icons.timelapse_rounded, c.running),
-      'done' => (Icons.check_circle_outline_rounded, c.done),
-      'error' || 'failed' => (Icons.error_outline, c.failed),
-      'waiting' => (Icons.help_outline, c.input),
-      _ => (Icons.radio_button_unchecked, c.text3),
-    };
-    return Icon(icon, size: 17, color: color);
-  }
-
   Widget tools(List<Json> steps) {
     final issues = steps.where((s) => s['state'] == 'failed').length;
     final current = steps.where((s) => s['state'] == 'running').lastOrNull;
-    return ExpansionTile(
-      key: PageStorageKey(('steps', pane.id, steps.first['id'])),
-      leading: statusIcon(
-        current == null ? (issues > 0 ? 'failed' : 'done') : 'running',
+    final id = steps.first['id'] as int;
+    return ListTileTheme.merge(
+      minLeadingWidth: 17,
+      horizontalTitleGap: 6,
+      child: ExpansionTile(
+        initiallyExpanded: expandedSteps.contains(id),
+        onExpansionChanged: (open) {
+          if (open) {
+            expandedSteps.add(id);
+          } else {
+            expandedSteps.remove(id);
+          }
+        },
+        leading: _statusIcon(
+          c,
+          current == null ? (issues > 0 ? 'failed' : 'done') : 'running',
+        ),
+        title: Text(
+          [
+            if (current != null) current['text'],
+            '${steps.length} ${steps.length == 1 ? 'step' : 'steps'}',
+            if (issues > 0) '$issues failed',
+          ].join(' · '),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: c.text2, fontSize: 13),
+        ),
+        dense: true,
+        minTileHeight: 40,
+        tilePadding: EdgeInsets.zero,
+        children: [
+          for (final step in steps) _ToolStep(step, key: ValueKey(step['id'])),
+        ],
       ),
-      title: Text(
-        [
-          if (current != null) current['text'],
-          '${steps.length} ${steps.length == 1 ? 'step' : 'steps'}',
-          if (issues > 0) '$issues failed',
-        ].join(' · '),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: c.text2, fontSize: 13),
-      ),
-      dense: true,
-      tilePadding: EdgeInsets.zero,
-      children: [
-        for (final step in steps)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                statusIcon(step['state']),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        step['text'] ?? '',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if ((step['target'] ?? '') != '')
-                        SelectableText(
-                          step['target'],
-                          style: TextStyle(
-                            fontFamily: SlateTypography.mono,
-                            fontSize: 12,
-                            color: c.text2,
-                          ),
-                        ),
-                      if (step['diff'] is String)
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: SelectableText.rich(
-                            TextSpan(
-                              style: TextStyle(
-                                fontFamily: SlateTypography.mono,
-                                fontSize: 12,
-                                color: c.text2,
-                              ),
-                              children: [
-                                for (final line in const LineSplitter().convert(
-                                  step['diff'],
-                                ))
-                                  TextSpan(
-                                    text: '$line\n',
-                                    style: TextStyle(
-                                      color: line.startsWith('+')
-                                          ? c.done
-                                          : line.startsWith('-')
-                                          ? c.failed
-                                          : null,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
     );
   }
 
@@ -370,15 +313,19 @@ extension _Transcript on _WorkspaceState {
         groups.add([row]);
       }
     }
-    return Center(
+    return Align(
+      alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 840),
         child: Stack(
           children: [
             ListView.builder(
               controller: scroll,
+              // Short threads start at the toolbar. The bounded viewport still
+              // builds long threads lazily from the most recent message.
+              shrinkWrap: true,
               reverse: true,
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
               itemCount: groups.length + 1,
               itemBuilder: (ctx, i) {
                 if (i == groups.length) {
@@ -408,7 +355,9 @@ extension _Transcript on _WorkspaceState {
                 final group = groups[groups.length - 1 - i];
                 return Padding(
                   key: ValueKey(group.first['id']),
-                  padding: const EdgeInsets.symmetric(vertical: 7),
+                  padding: EdgeInsets.symmetric(
+                    vertical: group.first['role'] == 'tool' ? 0 : 4,
+                  ),
                   child: group.first['role'] == 'tool'
                       ? tools(group)
                       : message(group.first),
@@ -418,7 +367,7 @@ extension _Transcript on _WorkspaceState {
             if (away)
               Positioned(
                 bottom: 8,
-                right: 16,
+                right: 12,
                 child: IconButton.filledTonal(
                   tooltip: 'Latest',
                   icon: const Icon(Icons.south, size: 18),
@@ -434,4 +383,83 @@ extension _Transcript on _WorkspaceState {
       ),
     );
   }
+}
+
+class _ToolStep extends StatelessWidget {
+  const _ToolStep(this.step, {super.key});
+  final Json step;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.slate;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _statusIcon(c, step['state']),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  step['text'] ?? '',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (step['target'] case final String target
+                    when target.isNotEmpty)
+                  SelectableText(
+                    target,
+                    style: TextStyle(
+                      fontFamily: SlateTypography.mono,
+                      fontSize: 12,
+                      color: c.text2,
+                    ),
+                  ),
+                if (step['diff'] case final String diff when diff.isNotEmpty)
+                  ScrollableCodeText(
+                    TextSpan(
+                      style: TextStyle(
+                        fontFamily: SlateTypography.mono,
+                        fontSize: 12,
+                        color: c.text2,
+                      ),
+                      children: [
+                        for (final (index, line)
+                            in const LineSplitter().convert(diff).indexed)
+                          TextSpan(
+                            text: index == 0 ? line : '\n$line',
+                            style: TextStyle(
+                              color: line.startsWith('+')
+                                  ? c.done
+                                  : line.startsWith('-')
+                                  ? c.failed
+                                  : null,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Widget _statusIcon(SlateColors c, dynamic status) {
+  final (icon, color) = switch (status) {
+    'live' || 'running' => (Icons.timelapse_rounded, c.running),
+    'done' => (Icons.check_circle_outline_rounded, c.done),
+    'error' || 'failed' => (Icons.error_outline, c.failed),
+    'waiting' => (Icons.help_outline, c.input),
+    _ => (Icons.radio_button_unchecked, c.text3),
+  };
+  return Icon(icon, size: 17, color: color);
 }

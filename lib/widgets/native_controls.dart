@@ -19,7 +19,7 @@ extension _Controls on _WorkspaceState {
               ExpansionTile(
                 key: ValueKey(task['key']),
                 tilePadding: EdgeInsets.zero,
-                leading: statusIcon(task['tone']),
+                leading: _statusIcon(c, task['tone']),
                 title: Text(
                   task['title'] ?? '',
                   style: const TextStyle(
@@ -65,7 +65,8 @@ extension _Controls on _WorkspaceState {
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       dense: true,
-                      leading: statusIcon(
+                      leading: _statusIcon(
+                        c,
                         step['failed'] == true
                             ? 'error'
                             : step['running'] == true
@@ -97,7 +98,7 @@ extension _Controls on _WorkspaceState {
           ListTile(
             contentPadding: EdgeInsets.zero,
             dense: true,
-            leading: statusIcon(step['status']),
+            leading: _statusIcon(c, step['status']),
             title: Text(step['label']),
           ),
         if (proposal != null) rich(proposal),
@@ -594,7 +595,7 @@ extension _Controls on _WorkspaceState {
         pane.supportsProfiles;
     final queue = running || (chat['queued'] ?? 0) > 0;
     return Padding(
-      padding: EdgeInsets.fromLTRB(10, 4, 10, compact ? 2 : 8),
+      padding: EdgeInsets.fromLTRB(8, 2, 8, compact ? 2 : 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -739,7 +740,7 @@ extension _Controls on _WorkspaceState {
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
-                    contentPadding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+                    contentPadding: const EdgeInsets.fromLTRB(12, 9, 12, 4),
                     isDense: true,
                   ),
                 ),
