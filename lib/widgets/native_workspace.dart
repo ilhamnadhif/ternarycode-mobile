@@ -2,12 +2,16 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:collection/collection.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 
 import '../models/companion_models.dart';
 import '../services/native_chat.dart';
+import '../services/companion_api.dart' show CompanionApiException;
 import '../state/app_controller.dart';
 import '../theme/agent_icons.dart';
 import '../theme/slate_theme.dart';
@@ -17,6 +21,8 @@ import 'conversation_markdown.dart';
 
 part 'native_messages.dart';
 part 'native_controls.dart';
+part 'native_files.dart';
+part 'native_queue.dart';
 part 'native_picker.dart';
 part 'native_options.dart';
 part 'native_agents.dart';
@@ -47,11 +53,21 @@ class _WorkspaceState extends State<NativeWorkspace> {
   SlateColors get c => context.slate;
   bool get connected => ctrl.phase == ConnectionPhase.connected;
   bool get writable => connected && !pane.readOnly;
-  bool get running => pane.effectiveStatus == 'running';
+  bool get running =>
+      chat['steer'] == true || pane.effectiveStatus == 'running';
   bool get ready => writable && chat['ready'] == true;
   final scroll = ScrollController();
   final focus = FocusNode();
   final history = <int, Json>{};
+  List<Json> _livePage = const [];
+  bool _hadOlder = false;
+  int? _prefetched;
+  List<List<Json>>? _groups;
+  final _groupIndex = <int, int>{};
+  Object? _listKey;
+  Widget? _messageList;
+  String _groupQuery = '';
+  final _markdown = <int, ConversationMarkdown>{};
   // An ExpansionTile with a PageStorageKey shares its bool with the nested
   // scroll positions in selectable targets and diffs, which expect a double.
   // Keep expansion on this thread instead, including when a row is recycled.
@@ -74,7 +90,22 @@ class _WorkspaceState extends State<NativeWorkspace> {
     focus.addListener(refresh);
     _merge();
     scroll.addListener(() {
-      final shifted = scroll.offset > 180;
+      final pos = scroll.position;
+      final shifted = pos.pixels > 180;
+      // A reversed list grows towards maxScrollExtent. Start fetching while
+      // there is still a screen to read. Never loop on an offline/failed page.
+      if (pos.userScrollDirection == ScrollDirection.reverse &&
+          pos.pixels > 32 &&
+          pos.extentAfter < pos.viewportDimension * 1.4 &&
+          more &&
+          !loading &&
+          connected &&
+          !searching &&
+          history.isNotEmpty &&
+          _prefetched != history.keys.first) {
+        _prefetched = history.keys.first;
+        unawaited(earlier());
+      }
       if (away != shifted) setState(() => away = shifted);
     });
   }
@@ -87,7 +118,24 @@ class _WorkspaceState extends State<NativeWorkspace> {
 
   void _merge() {
     final items = rows(chat['items']);
+    final older = chat['older'] == true;
+    if (_hadOlder == older &&
+        _livePage.length == items.length &&
+        _livePage.indexed.every((entry) {
+          final (i, previous) = entry;
+          final next = items[i];
+          return mapEquals(previous, next) ||
+              const DeepCollectionEquality().equals(previous, next);
+        })) {
+      return;
+    }
+    final previous = _livePage;
+    _livePage = items;
+    _hadOlder = older;
+    _groups = null;
     if (items.isEmpty) {
+      _markdown.clear();
+      _prefetched = null;
       history.clear();
       expandedSteps.clear();
       more = false;
@@ -96,13 +144,23 @@ class _WorkspaceState extends State<NativeWorkspace> {
     // Keep preceding pages as the desktop window advances. The last
     // message can change on every event, including tool completion.
     final first = items.first['id'];
-    if (chat['older'] != true || !history.containsKey(first)) {
+    if (!older || !history.containsKey(first)) {
       history.clear();
-      more = chat['older'] == true;
+      more = older;
+      _prefetched = null;
     } else {
-      final keys = history.keys.toList();
-      for (final id in keys.skip(keys.indexOf(first))) {
-        history.remove(id);
+      // Normal streaming updates only touch the bounded live window. The
+      // window can grow backwards again when a long response is shortened.
+      final from = previous.indexWhere((r) => r['id'] == first);
+      if (from >= 0) {
+        for (final item in previous.skip(from)) {
+          history.remove(item['id']);
+        }
+      } else {
+        final replaced = history.keys.skipWhile((id) => id != first).toList();
+        for (final id in replaced) {
+          history.remove(id);
+        }
       }
     }
     for (final item in items) {
@@ -133,7 +191,7 @@ class _WorkspaceState extends State<NativeWorkspace> {
   }
 
   Future<void> earlier() async {
-    if (loading || history.isEmpty) return;
+    if (loading || !more || !connected || history.isEmpty) return;
     final anchor = history.keys.first;
     setState(() => loading = true);
     try {
@@ -148,6 +206,7 @@ class _WorkspaceState extends State<NativeWorkspace> {
         for (final item in items) item['id'] as int: item,
         ...history,
       };
+      _groups = null;
       more = data['older'] == true && merged.length > history.length;
       history
         ..clear()
@@ -367,6 +426,20 @@ class _WorkspaceState extends State<NativeWorkspace> {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
+                  if (queue > 0)
+                    item(
+                      chat['queue_paused'] == true
+                          ? Icons.pause_circle_outline
+                          : Icons.playlist_play_rounded,
+                      chat['queue_paused'] == true
+                          ? '$queue paused'
+                          : '$queue queued',
+                      '$queue',
+                      showQueue,
+                      color: chat['queue_paused'] == true
+                          ? c.input
+                          : c.accentText,
+                    ),
                   if (agents.isNotEmpty)
                     link(
                       Icons.groups_2_outlined,
@@ -407,20 +480,6 @@ class _WorkspaceState extends State<NativeWorkspace> {
                       plan.isEmpty ? 'Plan' : 'Plan $planCount',
                       plan.isEmpty ? 'Plan' : planCount,
                       showPlan,
-                    ),
-                  if (queue > 0)
-                    item(
-                      chat['queue_paused'] == true
-                          ? Icons.pause_circle_outline
-                          : Icons.playlist_play_rounded,
-                      chat['queue_paused'] == true
-                          ? '$queue paused'
-                          : '$queue queued',
-                      '$queue',
-                      showQueue,
-                      color: chat['queue_paused'] == true
-                          ? c.input
-                          : c.accentText,
                     ),
                   if (agents.isEmpty &&
                       plan.isEmpty &&

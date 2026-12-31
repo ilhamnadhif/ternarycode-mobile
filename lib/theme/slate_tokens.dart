@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 /// Desktop default palette (src/ui/style.rs and tc-term/src/scheme.rs).
 /// Small phone labels use a higher-contrast midpoint between muted and faint.
-/// The canvas, chrome, user bubble and composer match the opaque desktop fills.
+/// Light surfaces use softer neutral fills for close reading on phones.
 @immutable
 class SlateColors extends ThemeExtension<SlateColors> {
   const SlateColors({
@@ -186,15 +186,15 @@ class SlateColors extends ThemeExtension<SlateColors> {
 
   static const SlateColors light = SlateColors(
     isDark: false,
-    window: Color(0xFFF3F2ED),
-    chrome: Color(0xFFE5E4DF),
-    userBubble: Color(0xFFE9E8E2),
-    composer: Color(0xFFFAF9F5),
-    sheet: Color(0xFFF8F7F2),
-    raised: Color(0xFFFAF9F5),
-    overlay: Color(0xFFF8F7F2),
-    menu: Color(0xFFFAF9F5),
-    inset: Color(0xFFE9E8E2),
+    window: Color(0xFFF0F0EB),
+    chrome: Color(0xFFE5E6E1),
+    userBubble: Color(0xFFE4E6E5),
+    composer: Color(0xFFF7F7F3),
+    sheet: Color(0xFFF3F3EF),
+    raised: Color(0xFFF7F7F3),
+    overlay: Color(0xFFF3F3EF),
+    menu: Color(0xFFF7F7F3),
+    inset: Color(0xFFE4E6E5),
     scrim: Color(0x57000000),
     hover: Color(0x0D1F2024),
     active: Color(0x161F2024),
@@ -202,7 +202,7 @@ class SlateColors extends ThemeExtension<SlateColors> {
     lineSubtle: Color(0x161F2024),
     line: Color(0x1A1F2024),
     lineStrong: Color(0x2C1F2024),
-    text: Color(0xFF1F2024),
+    text: Color(0xFF292B31),
     text2: Color(0xFF50525C),
     text3: Color(0xFF5E606A),
     text4: Color(0xFF71737E),
@@ -210,7 +210,7 @@ class SlateColors extends ThemeExtension<SlateColors> {
     accentHover: Color(0xFF184FA6),
     accentText: Color(0xFF184FA8),
     accentTint: Color(0x1E1D5CBD),
-    onAccent: Color(0xFFFAF9F5),
+    onAccent: Color(0xFFF7F7F3),
     focusGlow: Color(0x73184FA8),
     running: Color(0xFF1D5CBD),
     input: Color(0xFF915305),
@@ -228,7 +228,7 @@ class SlateColors extends ThemeExtension<SlateColors> {
     idleTint: Color(0x0D1F2024),
     diffAdd: Color(0x14156F43),
     diffDel: Color(0x14B82925),
-    termFg: Color(0xFF1F2024),
+    termFg: Color(0xFF292B31),
     termDim: Color(0xFF50525C),
     termBlue: Color(0xFF1D58B8),
     termGreen: Color(0xFF156F43),

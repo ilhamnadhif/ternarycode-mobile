@@ -65,6 +65,7 @@ extension _Picker on _WorkspaceState {
         !valid()) {
       return;
     }
+    d.commitInput();
     if (d.dirty && !d.busy) await d.write('edit');
     if (!valid() || (!ready && pane.rateLimit == null)) return;
     if (d.files.isNotEmpty ||
@@ -248,7 +249,7 @@ class _ModelPickerState extends State<_ModelPicker> {
                           detail,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: c.text2, fontSize: 11),
+                          style: TextStyle(color: c.text2, fontSize: 12),
                         ),
                     ],
                   ),

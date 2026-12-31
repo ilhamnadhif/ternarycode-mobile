@@ -13,9 +13,9 @@ double _contrast(Color a, Color b) {
 void main() {
   test('desktop canvases and chat surfaces have legible small labels', () {
     for (final c in [SlateColors.dark, SlateColors.light]) {
-      expect(c.window.toARGB32(), c.isDark ? 0xff151517 : 0xfff3f2ed);
-      expect(c.userBubble.toARGB32(), c.isDark ? 0xff262930 : 0xffe9e8e2);
-      expect(c.composer.toARGB32(), c.isDark ? 0xff1b1c20 : 0xfffaf9f5);
+      expect(c.window.toARGB32(), c.isDark ? 0xff151517 : 0xfff0f0eb);
+      expect(c.userBubble.toARGB32(), c.isDark ? 0xff262930 : 0xffe4e6e5);
+      expect(c.composer.toARGB32(), c.isDark ? 0xff1b1c20 : 0xfff7f7f3);
       expect(c.accent.toARGB32(), c.isDark ? 0xff2e6be6 : 0xff1d5cbd);
       for (final bg in [
         c.window,

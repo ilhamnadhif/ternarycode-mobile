@@ -13,8 +13,14 @@ extension _Transcript on _WorkspaceState {
     int index,
     Object key,
     String? handle,
+    String? queueKey,
   ) async {
+    if (!connected) {
+      notice('Reconnect to open attachments.');
+      return;
+    }
     if (!downloading.add(key)) return;
+    _messageList = null;
     refresh();
     try {
       final file = await downloadFile(
@@ -24,61 +30,30 @@ extension _Transcript on _WorkspaceState {
         message['id'],
         index,
         handle: handle,
+        queueKey: queueKey,
       );
-      if (!mounted) return;
-      final ext = file.name.split('.').last.toLowerCase();
-      final save = await sheet<bool>(
-        file.name,
-        (ctx) => [
-          if (isImage(file.name))
-            SizedBox(
-              height: MediaQuery.sizeOf(ctx).height * .42,
-              child: InteractiveViewer(
-                child: Image.memory(
-                  file.bytes,
-                  cacheWidth: 1440,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) => const Text('Preview unavailable'),
-                ),
-              ),
-            )
-          else if (['txt', 'md', 'json', 'csv', 'tsv'].contains(ext))
-            SelectableText(
-              utf8.decode(
-                file.bytes.take(16384).toList(),
-                allowMalformed: true,
-              ),
-              style: const TextStyle(
-                fontFamily: SlateTypography.mono,
-                fontSize: 12,
-              ),
-            ),
-          if (file.bytes.length > 16384 &&
-              ['txt', 'md', 'json', 'csv', 'tsv'].contains(ext))
-            const Text('Preview limited to 16 KB'),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: () => Navigator.pop(ctx, true),
-            icon: const Icon(Icons.save_alt),
-            label: Text(
-              'Save file · ${(file.bytes.length / 1024).toStringAsFixed(1)} KB',
-            ),
-          ),
-        ],
-      );
-      if (save == true && mounted) {
-        await FilePicker.saveFile(fileName: file.name, bytes: file.bytes);
+      if (!mounted || ctrl.tabIndex != 0 || ctrl.selectedPane?.id != pane.id) {
+        return;
       }
+      if (queueKey != null && ModalRoute.of(context)?.isCurrent == true) return;
+      await _preview(context, file, save: true);
     } catch (e) {
       notice(e);
     } finally {
       downloading.remove(key);
+      _messageList = null;
       refresh();
     }
   }
 
-  Widget fileTile(Json item, int index, String name, {String? handle}) {
-    final key = (item['id'], index, handle, name);
+  Widget fileTile(
+    Json item,
+    int index,
+    String name, {
+    String? handle,
+    String? queueKey,
+  }) {
+    final key = (item['id'], index, handle, name, queueKey);
     final allowed = handle != null || item['role'] == 'assistant';
     final image = allowed && isImage(name);
     return Padding(
@@ -88,7 +63,9 @@ extension _Transcript on _WorkspaceState {
         borderRadius: BorderRadius.circular(8),
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
-          onTap: allowed ? () => openFile(item, index, key, handle) : null,
+          onTap: allowed
+              ? () => openFile(item, index, key, handle, queueKey)
+              : null,
           child: Padding(
             padding: const EdgeInsets.all(10),
             child: Column(
@@ -96,6 +73,7 @@ extension _Transcript on _WorkspaceState {
               children: [
                 if (image && connected)
                   FutureBuilder<ChatFile>(
+                    key: ValueKey(key),
                     future: thumbnails.putIfAbsent(key, () {
                       if (thumbnails.length >= 24) {
                         thumbnails.remove(thumbnails.keys.first);
@@ -107,6 +85,7 @@ extension _Transcript on _WorkspaceState {
                         item['id'],
                         index,
                         handle: handle,
+                        queueKey: queueKey,
                         thumbnail: true,
                       );
                     }),
@@ -115,15 +94,19 @@ extension _Transcript on _WorkspaceState {
                             padding: const EdgeInsets.only(bottom: 6),
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(5),
-                              child: Image.memory(
-                                s.data!.bytes,
-                                cacheWidth: 480,
+                              child: Image(
+                                image: _chatImage(s.data!, 480),
                                 height: 132,
                                 fit: BoxFit.contain,
                                 errorBuilder: (_, _, _) =>
                                     const SizedBox.shrink(),
                               ),
                             ),
+                          )
+                        : s.connectionState == ConnectionState.waiting
+                        ? const SizedBox(
+                            height: 138,
+                            child: Center(child: Icon(Icons.image_outlined)),
                           )
                         : const SizedBox.shrink(),
                   ),
@@ -145,6 +128,15 @@ extension _Transcript on _WorkspaceState {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    if (!allowed)
+                      Tooltip(
+                        message: 'Available on desktop',
+                        child: Icon(
+                          Icons.desktop_windows_outlined,
+                          size: 16,
+                          color: c.text3,
+                        ),
+                      ),
                     if (allowed) ...[
                       const SizedBox(width: 8),
                       if (downloading.contains(key))
@@ -162,6 +154,36 @@ extension _Transcript on _WorkspaceState {
           ),
         ),
       ),
+    );
+  }
+
+  // Preserve the Markdown subtree on connection ticks and unchanged rows.
+  // The widget reads its own inherited theme, scale and directionality.
+  ConversationMarkdown bodyFor(Json item, String text) {
+    final id = item['id'] as int;
+    final user = item['role'] == 'user';
+    final cached = _markdown[id];
+    if (cached != null && cached.text == text && cached.fitContent == user) {
+      return cached;
+    }
+    if (_markdown.length >= 48) _markdown.remove(_markdown.keys.first);
+    return _markdown[id] = ConversationMarkdown(
+      text,
+      fitContent: user,
+      onFileLink: user
+          ? null
+          : (url) {
+              // Resolve against the live row. Never accept a path from Markdown
+              // as a download target, even if the output list changed mid-turn.
+              final latest = history[id];
+              if (latest == null) return false;
+              final files = rows(latest['outputs']);
+              final i = files.indexWhere((f) => f['url'] == url);
+              if (i < 0) return false;
+              final key = (id, i, null, files[i]['name'], null);
+              unawaited(openFile(latest, i, key, null, null));
+              return true;
+            },
     );
   }
 
@@ -188,9 +210,14 @@ extension _Transcript on _WorkspaceState {
             crossAxisAlignment: CrossAxisAlignment.end,
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (text.isNotEmpty) ConversationMarkdown(text, fitContent: true),
+              if (text.isNotEmpty) bodyFor(item, text),
               for (final (i, name) in files.indexed)
-                fileTile(item, i, name, handle: item['images']?['$i']),
+                fileTile(
+                  item,
+                  i,
+                  name,
+                  handle: item['images']?['$i'] ?? item['uploads']?['$i'],
+                ),
             ],
           ),
         ),
@@ -222,13 +249,15 @@ extension _Transcript on _WorkspaceState {
     }
     final metrics = [
       item['model'] ?? pane.label,
-      if (item['ms'] is num) '${(item['ms'] / 1000).toStringAsFixed(1)}s',
-      if (item['tokens'] != null) '${item['tokens']} tokens',
+      if (item['ms'] is num && item['ms'] > 0)
+        '${(item['ms'] / 1000).toStringAsFixed(1)}s',
+      if (item['tokens'] is num && item['tokens'] > 0)
+        '${item['tokens']} tokens',
     ].join(' · ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        rich(text),
+        bodyFor(item, text),
         for (final (i, file) in outputs.indexed)
           fileTile(item, i, file['name']),
         Row(
@@ -293,7 +322,9 @@ extension _Transcript on _WorkspaceState {
     );
   }
 
-  Widget messages() {
+  List<List<Json>> grouped() {
+    if (_groups != null && _groupQuery == query) return _groups!;
+    _groupQuery = query;
     final groups = <List<Json>>[];
     for (final row in history.values) {
       if (query.isNotEmpty &&
@@ -313,57 +344,83 @@ extension _Transcript on _WorkspaceState {
         groups.add([row]);
       }
     }
+    _groupIndex.clear();
+    for (final (i, group) in groups.reversed.indexed) {
+      _groupIndex[group.first['id'] as int] = i;
+    }
+    return _groups = groups;
+  }
+
+  Widget messages() {
+    final groups = grouped();
+    // Keep the sliver delegate stable across heartbeat, focus and status
+    // updates. Rows still observe inherited theme and accessibility changes.
+    final key = (
+      groups,
+      more,
+      loading,
+      connected,
+      pane.displayTitle,
+      pane.label,
+      c,
+    );
+    if (_messageList == null || _listKey != key) {
+      _listKey = key;
+      _messageList = ListView.builder(
+        controller: scroll,
+        // Only short threads need a shrink-wrapped, top-aligned viewport.
+        shrinkWrap: !more && groups.length < 20,
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        findChildIndexCallback: (key) {
+          if (key is! ValueKey) return null;
+          return _groupIndex[key.value];
+        },
+        reverse: true,
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+        itemCount: groups.length + 1,
+        itemBuilder: (ctx, i) {
+          if (i == groups.length) {
+            return Column(
+              children: [
+                if (more)
+                  TextButton.icon(
+                    onPressed: loading || !connected ? null : earlier,
+                    icon: const Icon(Icons.expand_less),
+                    label: Text(loading ? 'Loading…' : 'Earlier messages'),
+                  ),
+                if (groups.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 32),
+                    child: Text(
+                      query.isEmpty
+                          ? pane.displayTitle
+                          : 'No matching messages',
+                      style: SlateTypography.title(c, size: 17),
+                    ),
+                  ),
+              ],
+            );
+          }
+          final group = groups[groups.length - 1 - i];
+          return Padding(
+            key: ValueKey(group.first['id']),
+            padding: EdgeInsets.symmetric(
+              vertical: group.first['role'] == 'tool' ? 0 : 4,
+            ),
+            child: group.first['role'] == 'tool'
+                ? tools(group)
+                : message(group.first),
+          );
+        },
+      );
+    }
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 840),
         child: Stack(
           children: [
-            ListView.builder(
-              controller: scroll,
-              // Short threads start at the toolbar. The bounded viewport still
-              // builds long threads lazily from the most recent message.
-              shrinkWrap: true,
-              reverse: true,
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-              itemCount: groups.length + 1,
-              itemBuilder: (ctx, i) {
-                if (i == groups.length) {
-                  return Column(
-                    children: [
-                      if (more)
-                        TextButton.icon(
-                          onPressed: loading || !connected ? null : earlier,
-                          icon: const Icon(Icons.expand_less),
-                          label: Text(
-                            loading ? 'Loading…' : 'Earlier messages',
-                          ),
-                        ),
-                      if (groups.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 32),
-                          child: Text(
-                            query.isEmpty
-                                ? pane.displayTitle
-                                : 'No matching messages',
-                            style: SlateTypography.title(c, size: 17),
-                          ),
-                        ),
-                    ],
-                  );
-                }
-                final group = groups[groups.length - 1 - i];
-                return Padding(
-                  key: ValueKey(group.first['id']),
-                  padding: EdgeInsets.symmetric(
-                    vertical: group.first['role'] == 'tool' ? 0 : 4,
-                  ),
-                  child: group.first['role'] == 'tool'
-                      ? tools(group)
-                      : message(group.first),
-                );
-              },
-            ),
+            _messageList!,
             if (away)
               Positioned(
                 bottom: 8,
@@ -371,11 +428,17 @@ extension _Transcript on _WorkspaceState {
                 child: IconButton.filledTonal(
                   tooltip: 'Latest',
                   icon: const Icon(Icons.south, size: 18),
-                  onPressed: () => scroll.animateTo(
-                    0,
-                    duration: const Duration(milliseconds: 200),
-                    curve: Curves.easeOut,
-                  ),
+                  onPressed: () {
+                    if (scroll.offset > 3 * scroll.position.viewportDimension) {
+                      scroll.jumpTo(0);
+                    } else {
+                      scroll.animateTo(
+                        0,
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOut,
+                      );
+                    }
+                  },
                 ),
               ),
           ],

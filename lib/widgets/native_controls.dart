@@ -31,6 +31,13 @@ extension _Controls on _WorkspaceState {
   }
 
   Future<void> showQueue() async {
+    if (chat['queue_rows'] is List && !pane.readOnly) {
+      await panel<void>(
+        (current) => _QueuePanel(pane: current, workspace: this),
+      );
+      return;
+    }
+    // Desktop versions before native queue actions expose text-only rows.
     final result = await sheet<(String, String)>('Queue', (ctx) {
       final queue = strings(chat['queue']);
       final keys = chat['queue_keys'] as List? ?? const [];
@@ -176,31 +183,8 @@ extension _Controls on _WorkspaceState {
     final d = draft;
     if (d == null || !writable) return;
     try {
-      final selected = await FilePicker.pickFiles(
-        allowMultiple: true,
-        type: FileType.custom,
-        allowedExtensions: chatExtensions,
-      );
-      if (selected == null || !mounted || !writable || d != draft) return;
-      final out = <ChatFile>[];
-      int size = d.files.fold<int>(0, (n, f) => n + f.bytes.length);
-      if (selected.files.length + d.files.length > 8) {
-        notice('Up to 8 attachments per prompt.');
-        return;
-      }
-      for (final entry in selected.files) {
-        if (entry.path == null || !validChatFile(entry.name)) {
-          notice('Unsupported attachment.');
-          return;
-        }
-        final source = File(entry.path!);
-        size += await source.length();
-        if (size > maxChatBytes) {
-          notice('Attachments can total up to 12 MB.');
-          return;
-        }
-        out.add((name: entry.name, bytes: await source.readAsBytes()));
-      }
+      final out = await _pickFiles(d.files);
+      if (out.isEmpty || d.sending) return;
       if (mounted && writable && draft == d) d.attach(out);
     } catch (e) {
       notice(e);
@@ -221,7 +205,7 @@ extension _Controls on _WorkspaceState {
     final generation = ++hintsGeneration;
     final match = token(d);
     hints = [];
-    if (match == null || d.composing) return;
+    if (match == null) return;
     final prefix = match[1]!;
     final value = match[2]!.toLowerCase();
     if (prefix != '@') {
@@ -273,35 +257,98 @@ extension _Controls on _WorkspaceState {
     suggest(d);
   }
 
-  Future<void> submit(ChatDraft d) async {
-    String? operation = 'send';
-    if (running && chat['steer'] == true && d.files.isEmpty) {
-      operation = await sheet<String>(
-        'Follow up',
-        (ctx) => [
-          ListTile(
-            leading: const Icon(Icons.playlist_add),
-            title: const Text('Queue after this turn'),
-            onTap: () => Navigator.pop(ctx, 'send'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.alt_route),
-            title: const Text('Steer current turn'),
-            onTap: () => Navigator.pop(ctx, 'steer'),
-          ),
-        ],
-      );
-    }
+  bool canSteer(ChatDraft d) =>
+      chat['steer'] == true &&
+      (d.files.isEmpty ||
+          (chat['steer_files'] == true &&
+              (chat['steer_images'] != false ||
+                  !d.files.any((file) => isImage(file.name)))));
+
+  Future<void> submit(ChatDraft d, {bool steer = false}) async {
     if (!mounted ||
-        operation == null ||
         !writable ||
+        applying ||
         d != draft ||
-        !d.canSubmit) {
+        !d.canSubmit ||
+        (steer && !canSteer(d))) {
       return;
     }
+    hintsTimer?.cancel();
     hintsGeneration++;
     hints = [];
-    await d.write(operation);
+    await d.write(
+      steer ? 'steer' : 'send',
+      turn: steer ? chat['steer_turn'] as String? : null,
+    );
+  }
+
+  Widget _submitControls(ChatDraft d, bool queue) {
+    final enabled = writable && d.canSubmit && !applying;
+    final steer = canSteer(d);
+    final sending = d.sending;
+    final labels =
+        MediaQuery.sizeOf(context).width >=
+        208 + MediaQuery.textScalerOf(context).scale(12) * 11;
+    final progress = const SizedBox.square(
+      dimension: 16,
+      child: CircularProgressIndicator(strokeWidth: 2),
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (running)
+          IconButton(
+            tooltip: 'Stop turn',
+            icon: Icon(Icons.stop_rounded, color: c.failed),
+            onPressed: () => ctrl.sendQuickAction(pane.id, 'interrupt'),
+          ),
+        if (steer)
+          if (labels)
+            Tooltip(
+              message: 'Steer current turn',
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(52, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  foregroundColor: c.accentText,
+                ),
+                onPressed: enabled ? () => submit(d, steer: true) : null,
+                child: const Text('Steer', style: TextStyle(fontSize: 13)),
+              ),
+            )
+          else
+            IconButton(
+              tooltip: 'Steer current turn',
+              onPressed: enabled ? () => submit(d, steer: true) : null,
+              icon: const Icon(Icons.alt_route_rounded, size: 20),
+            ),
+        if (queue && labels)
+          Tooltip(
+            message: 'Queue follow-up',
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(62, 36),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+              ),
+              onPressed: enabled ? () => submit(d) : null,
+              child: sending
+                  ? progress
+                  : const Text('Queue', style: TextStyle(fontSize: 13)),
+            ),
+          )
+        else
+          IconButton.filled(
+            tooltip: queue ? 'Queue follow-up' : 'Send prompt',
+            onPressed: enabled ? () => submit(d) : null,
+            icon: sending
+                ? progress
+                : Icon(
+                    queue ? Icons.playlist_add : Icons.arrow_upward_rounded,
+                    size: 20,
+                  ),
+          ),
+      ],
+    );
   }
 
   Widget composer(ChatDraft d, bool compact, bool tiny) {
@@ -404,6 +451,7 @@ extension _Controls on _WorkspaceState {
                           Padding(
                             padding: const EdgeInsets.only(right: 6),
                             child: InputChip(
+                              onPressed: () => _preview(context, f),
                               label: ConstrainedBox(
                                 constraints: const BoxConstraints(
                                   maxWidth: 145,
@@ -414,9 +462,8 @@ extension _Controls on _WorkspaceState {
                                 ),
                               ),
                               avatar: isImage(f.name)
-                                  ? Image.memory(
-                                      f.bytes,
-                                      cacheWidth: 72,
+                                  ? Image(
+                                      image: _chatImage(f, 72),
                                       fit: BoxFit.cover,
                                       errorBuilder: (_, _, _) => const Icon(
                                         Icons.image_not_supported_outlined,
@@ -443,7 +490,7 @@ extension _Controls on _WorkspaceState {
                   minLines: 1,
                   maxLines: compact ? 2 : 5,
                   onChanged: (_) => suggest(d),
-                  style: TextStyle(color: c.text, fontSize: 15, height: 1.35),
+                  style: TextStyle(color: c.text, fontSize: 16, height: 1.4),
                   decoration: InputDecoration(
                     hintText: queue
                         ? 'Add a follow-up…'
@@ -472,32 +519,7 @@ extension _Controls on _WorkspaceState {
                         icon: const Icon(Icons.add_rounded, size: 23),
                       ),
                       Expanded(child: modelControls(d)),
-                      if (running)
-                        IconButton(
-                          tooltip: 'Stop turn',
-                          icon: Icon(Icons.stop_rounded, color: c.failed),
-                          onPressed: () =>
-                              ctrl.sendQuickAction(pane.id, 'interrupt'),
-                        ),
-                      IconButton.filled(
-                        tooltip: queue ? 'Queue follow-up' : 'Send prompt',
-                        onPressed: d.canSubmit && !applying
-                            ? () => submit(d)
-                            : null,
-                        icon: d.sending
-                            ? const SizedBox.square(
-                                dimension: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : Icon(
-                                queue
-                                    ? Icons.playlist_add
-                                    : Icons.arrow_upward_rounded,
-                                size: 20,
-                              ),
-                      ),
+                      _submitControls(d, queue),
                     ],
                   ),
                 ),

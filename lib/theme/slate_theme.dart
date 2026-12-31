@@ -27,8 +27,8 @@ class SlateTypography {
   static TextStyle section(SlateColors c) => TextStyle(
         fontFamily: mono,
         fontFamilyFallback: monoFallback,
-        fontSize: 11,
-        height: 14 / 11,
+        fontSize: 12,
+        height: 16 / 12,
         fontWeight: FontWeight.w500,
         letterSpacing: 0.85,
         color: c.text3,
@@ -38,8 +38,8 @@ class SlateTypography {
       TextStyle(
         fontFamily: sans,
         fontFamilyFallback: fallback,
-        fontSize: 13,
-        height: 18 / 13,
+        fontSize: 14,
+        height: 20 / 14,
         fontWeight: weight,
         color: c.text,
       );
@@ -47,18 +47,18 @@ class SlateTypography {
   static TextStyle body2(SlateColors c) => TextStyle(
         fontFamily: sans,
         fontFamilyFallback: fallback,
-        fontSize: 12,
-        height: 16 / 12,
+        fontSize: 13,
+        height: 18 / 13,
         fontWeight: FontWeight.w400,
         color: c.text2,
       );
 
   static TextStyle data(SlateColors c,
-          {double size = 11, Color? color, FontWeight weight = FontWeight.w400}) =>
+          {double size = 12, Color? color, FontWeight weight = FontWeight.w400}) =>
       TextStyle(
         fontFamily: mono,
         fontFamilyFallback: monoFallback,
-        fontSize: size,
+        fontSize: size < 11.5 ? 11.5 : size,
         height: 1.32,
         fontWeight: weight,
         fontFeatures: const [FontFeature.tabularFigures()],

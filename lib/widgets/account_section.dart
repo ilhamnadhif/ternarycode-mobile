@@ -7,118 +7,226 @@ import '../theme/slate_theme.dart';
 import '../theme/slate_tokens.dart';
 import 'slate_widgets.dart';
 
-/// Account details expand in place so long profile lists don't bury phone settings.
-class AccountSection extends StatefulWidget {
+/// The settings list never changes height when accounts are opened.
+class AccountSection extends StatelessWidget {
   const AccountSection({super.key, required this.controller});
-
   final AppController controller;
 
-  @override
-  State<AccountSection> createState() => _AccountSectionState();
-}
-
-class _AccountSectionState extends State<AccountSection> {
-  bool _expanded = false;
+  void _open(BuildContext context) {
+    final epoch = controller.hostEpoch;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: context.slate.sheet,
+      clipBehavior: Clip.antiAlias,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: (MediaQuery.sizeOf(ctx).height * .87).clamp(300, 820),
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (_, _) => controller.hostEpoch == epoch
+                  ? _Accounts(controller.snapshot)
+                  : const Center(child: Text('Computer changed')),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.slate;
-    final controller = widget.controller;
     final snap = controller.snapshot;
     final profiles = snap.profiles;
     final hasAccounts = profiles.isNotEmpty;
-    final expanded = hasAccounts && _expanded;
     final agents = profiles.map((p) => p.agentKey).toSet().take(3).toList();
+    return SlateCard(
+      child: Column(
+        children: [
+          SlateRow(
+            subtitleLines: 3,
+            title: Text(
+              'Accounts',
+              style: SlateTypography.body(c, weight: FontWeight.w600),
+            ),
+            subtitle:
+                !hasAccounts && controller.phase != ConnectionPhase.connected
+                ? 'Waiting for the computer'
+                : !hasAccounts
+                ? 'No accounts configured on this computer'
+                : [
+                    '${snap.healthyProfileCount} of ${profiles.length} available',
+                    if (profiles.any((p) => p.window5h != null))
+                      '5h · ${formatTokens(snap.total5hTokens)} tokens',
+                  ].join('\n'),
+            trailing: hasAccounts
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (MediaQuery.sizeOf(context).width >= 350 &&
+                          MediaQuery.textScalerOf(context).scale(12) <= 16)
+                        for (final agent in agents)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: AgentTile(agent: agent, size: 23),
+                          ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        color: c.text2,
+                        size: 20,
+                      ),
+                    ],
+                  )
+                : null,
+            onTap: hasAccounts ? () => _open(context) : null,
+          ),
+          if (hasAccounts)
+            SlateRow(
+              showTopDivider: true,
+              title: Text(
+                'Failover mode',
+                style: SlateTypography.body(c, weight: FontWeight.w500),
+              ),
+              subtitle: snap.crossProvider
+                  ? 'Across providers'
+                  : 'Same provider only',
+              subtitleLines: 2,
+              trailing: SlateTag(
+                label: snap.failoverMode == 'auto' ? 'Automatic' : 'Ask me',
+              ),
+              onTap: controller.isDemoMode
+                  ? controller.toggleDemoFailoverMode
+                  : null,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Accounts extends StatefulWidget {
+  const _Accounts(this.snapshot);
+  final CompanionSnapshot snapshot;
+
+  @override
+  State<_Accounts> createState() => _AccountsState();
+}
+
+class _AccountsState extends State<_Accounts> {
+  final search = TextEditingController();
+  String query = '';
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.slate;
+    final profiles = widget.snapshot.profiles;
+    final matches = profiles.indexed.where((entry) {
+      final p = entry.$2;
+      return query.isEmpty ||
+          [
+            p.id,
+            p.name,
+            p.provider,
+            p.accountHint,
+            p.planType,
+            p.statusPillLabel,
+          ].whereType<String>().any((s) => s.toLowerCase().contains(query));
+    }).toList();
+    final tiny =
+        MediaQuery.sizeOf(context).height -
+            MediaQuery.viewInsetsOf(context).bottom <
+        300;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SlateCard(
-          child: Column(
-            children: [
-              Semantics(
-                expanded: hasAccounts ? expanded : null,
-                child: SlateRow(
-                  subtitleLines: 3,
-                  title: Text(
-                    'Accounts',
-                    style: SlateTypography.body(c, weight: FontWeight.w600),
-                  ),
-                  subtitle:
-                      !hasAccounts &&
-                          controller.phase != ConnectionPhase.connected
-                      ? 'Waiting for the computer'
-                      : !hasAccounts
-                      ? 'No accounts configured on this computer'
-                      : [
-                          '${snap.healthyProfileCount} of ${profiles.length} available',
-                          if (profiles.any((p) => p.window5h != null))
-                            '${formatTokens(snap.total5hTokens)} tokens in 5h',
-                        ].join(' · '),
-                  trailing: hasAccounts
-                      ? Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (MediaQuery.sizeOf(context).width >= 350 &&
-                                MediaQuery.textScalerOf(context).scale(12) <=
-                                    16)
-                              for (final agent in agents)
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 4),
-                                  child: AgentTile(agent: agent, size: 23),
-                                ),
-                            Icon(
-                              expanded ? Icons.expand_less : Icons.expand_more,
-                              color: c.text2,
-                              size: 20,
-                            ),
-                          ],
-                        )
-                      : null,
-                  onTap: hasAccounts
-                      ? () => setState(() => _expanded = !_expanded)
-                      : null,
-                ),
+        Row(
+          children: [
+            const SizedBox(width: 16),
+            Expanded(
+              child: Text(
+                'Accounts & usage',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: SlateTypography.title(c, size: 18),
               ),
-              if (hasAccounts)
-                SlateRow(
-                  showTopDivider: true,
-                  title: Text(
-                    'Failover mode',
-                    style: SlateTypography.body(c, weight: FontWeight.w500),
-                  ),
-                  subtitle: snap.crossProvider
-                      ? 'Across providers'
-                      : 'Same provider only',
-                  subtitleLines: 2,
-                  trailing: SlateTag(
-                    label: snap.failoverMode == 'auto' ? 'Automatic' : 'Ask me',
-                  ),
-                  onTap: controller.isDemoMode
-                      ? controller.toggleDemoFailoverMode
-                      : null,
-                ),
-            ],
-          ),
-        ),
-        if (expanded) ...[
-          const SizedBox(height: 14),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              const SlateSectionLabel('Failover order'),
-              Text(
-                '${snap.runningCount} running',
-                style: SlateTypography.data(c),
-              ),
-            ],
-          ),
-          for (final (i, profile) in profiles.indexed) ...[
-            const SizedBox(height: 8),
-            _AccountQuotaCard(rank: i + 1, profile: profile),
+            ),
+            Text(
+              '${matches.length} / ${profiles.length}',
+              style: SlateTypography.data(c, size: 12),
+            ),
+            IconButton(
+              tooltip: 'Close accounts',
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.close),
+            ),
           ],
-        ],
+        ),
+        if (profiles.length > 4 || query.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+            child: TextField(
+              controller: search,
+              textInputAction: TextInputAction.search,
+              onChanged: (s) => setState(() => query = s.trim().toLowerCase()),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: 'Account or provider',
+                prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                suffixIcon: search.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.clear, size: 18),
+                        onPressed: () => setState(() {
+                          search.clear();
+                          query = '';
+                        }),
+                      ),
+              ),
+            ),
+          ),
+        if (!tiny)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 6,
+              children: [
+                const SlateSectionLabel('Failover order'),
+                Text(
+                  '${widget.snapshot.runningCount} running',
+                  style: SlateTypography.data(c),
+                ),
+              ],
+            ),
+          ),
+        Expanded(
+          child: matches.isEmpty
+              ? const Center(child: Text('No matching accounts'))
+              : ListView.separated(
+                  key: ValueKey(query),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
+                  itemCount: matches.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (_, i) {
+                    final (index, profile) = matches[i];
+                    return _AccountQuotaCard(rank: index + 1, profile: profile);
+                  },
+                ),
+        ),
       ],
     );
   }

@@ -853,7 +853,7 @@ class _OptionButton extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontFamily: 'Inter',
-                            fontSize: 11,
+                            fontSize: 12,
                             color: primary ? c.onAccent.withValues(alpha: 0.8) : c.text3,
                           ),
                         ),

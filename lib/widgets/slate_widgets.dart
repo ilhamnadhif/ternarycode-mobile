@@ -768,7 +768,7 @@ class SlateQuotaMeter extends StatelessWidget {
       excludeSemantics: true,
       child: LayoutBuilder(
         builder: (context, bounds) {
-          final em = MediaQuery.textScalerOf(context).scale(11);
+          final em = MediaQuery.textScalerOf(context).scale(12);
           final compact = bounds.maxWidth < em * 29;
           final heading = Text(label, style: dataStyle.copyWith(color: c.text2));
           final percentage = Text(

@@ -267,8 +267,8 @@ void main() {
       await transition(tester);
       expect(find.text('FAILOVER ORDER'), findsOneWidget);
       expect(find.text('claude1'), findsOneWidget);
-      expect(Navigator.of(tester.element(find.text('Accounts'))).canPop(), isFalse);
-      await tester.tap(find.text('Accounts'));
+      expect(Navigator.of(tester.element(find.byTooltip('Close accounts'))).canPop(), isTrue);
+      await tester.tap(find.byTooltip('Close accounts'));
       await transition(tester);
       final requests = find.text('Agent requests');
       await tester.scrollUntilVisible(requests.hitTestable(), 120);

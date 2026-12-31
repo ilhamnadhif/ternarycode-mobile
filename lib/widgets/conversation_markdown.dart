@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../theme/slate_theme.dart';
 import '../theme/slate_tokens.dart';
 
+final _plain = RegExp(r'^[\p{L}\p{N}][\p{L}\p{M}\p{N} ,!?]*$', unicode: true);
 final _firstLetter = RegExp(r'\p{L}', unicode: true);
 
 /// Pick a direction per paragraph. Emoji, numbers and Markdown punctuation
@@ -26,11 +27,13 @@ class ConversationMarkdown extends StatelessWidget {
     super.key,
     this.compact = false,
     this.fitContent = false,
+    this.onFileLink,
   });
 
   final String text;
   final bool compact;
   final bool fitContent;
+  final bool Function(String)? onFileLink;
 
   static TextDirection _paragraphDirection(InlineSpan span) =>
       messageDirection(span.toPlainText(includeSemanticsLabels: false));
@@ -89,10 +92,19 @@ class ConversationMarkdown extends StatelessWidget {
       fontFamily: SlateTypography.sans,
       fontFamilyFallback: SlateTypography.fallback,
       color: c.text,
-      fontSize: compact ? 13 : 15,
+      fontSize: compact ? 14 : 16,
       height: 1.44,
       letterSpacing: 0,
     );
+    // Short, unformatted messages are common in long histories. Avoid the
+    // Markdown parser for plain lines while preserving native text selection.
+    if (_plain.hasMatch(text)) {
+      return SelectableText(
+        text,
+        style: prose,
+        textDirection: messageDirection(text),
+      );
+    }
     final mono = SlateTypography.data(
       c,
       size: compact ? 12 : 13,
@@ -113,7 +125,10 @@ class ConversationMarkdown extends StatelessWidget {
           (alt ?? '').isEmpty ? title ?? 'Image' : alt!,
           style: prose.copyWith(color: c.text2),
         ),
-        onTapLink: (_, url, _) => _open(context, url),
+        onTapLink: (_, url, _) {
+          if (url != null && onFileLink?.call(url) == true) return;
+          _open(context, url);
+        },
         styleSheet: MarkdownStyleSheet(
           p: prose,
           h1: SlateTypography.title(c, size: compact ? 17 : 21),

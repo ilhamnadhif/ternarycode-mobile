@@ -781,7 +781,7 @@ class CompanionApi {
   Future<Map<String,dynamic>> workspaceRequest({
     required String baseUrl, required String token, required String endpoint, required Map<String,dynamic> body,
   }) async {
-    if (!const {'chat/history','chat/providers','draft','download','upload','project/worktree','project/history'}.contains(endpoint)
+    if (!const {'chat/history','chat/providers','chat/queue','draft','download','upload','project/worktree','project/history'}.contains(endpoint)
         && !RegExp(r'^pane/[0-9]+/input$').hasMatch(endpoint)) {
       throw const CompanionApiException('Unknown operation.');
     }

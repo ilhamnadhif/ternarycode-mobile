@@ -128,6 +128,9 @@ class _Desktop extends AppController {
     notifyListeners();
   }
 
+  void notifyForTest() => notifyListeners();
+  List<CompanionProfile>? testProfiles;
+  bool rejectSave = false;
   bool locked = false;
   bool running = false;
   final requests = <(String, Json)>[];
@@ -229,25 +232,27 @@ class _Desktop extends AppController {
   @override
   CompanionSnapshot get snapshot => super.snapshot.copyWith(
     panes: [selectedPane],
-    profiles: [
-      CompanionProfile.fromJson({
-        'id': 'account2',
-        'provider': 'Codex',
-        'signed_in': true,
-        'models': [
-          {'id': 'luna', 'label': 'GPT-6-Luna'},
+    profiles:
+        testProfiles ??
+        [
+          CompanionProfile.fromJson({
+            'id': 'account2',
+            'provider': 'Codex',
+            'signed_in': true,
+            'models': [
+              {'id': 'luna', 'label': 'GPT-6-Luna'},
+            ],
+          }),
+          CompanionProfile.fromJson({
+            'id': 'work',
+            'provider': 'Claude Code',
+            'signed_in': true,
+            'models': [
+              {'id': 'sonnet', 'label': 'Sonnet'},
+              {'id': 'opus', 'label': 'Opus'},
+            ],
+          }),
         ],
-      }),
-      CompanionProfile.fromJson({
-        'id': 'work',
-        'provider': 'Claude Code',
-        'signed_in': true,
-        'models': [
-          {'id': 'sonnet', 'label': 'Sonnet'},
-          {'id': 'opus', 'label': 'Opus'},
-        ],
-      }),
-    ],
   );
   @override
   Future<Json> workspaceRequest(
@@ -257,6 +262,26 @@ class _Desktop extends AppController {
     Json body,
   ) async {
     requests.add((endpoint, body));
+    if (endpoint == 'download') {
+      final photo = body['message'] == 31 || body['message'] == 32;
+      final bytes = photo
+          ? File('assets/brand/antigravity.png').readAsBytesSync()
+          : utf8.encode('Output · 你好 · العربية');
+      return {
+        'name': photo
+            ? 'photo.png'
+            : body['message'] == 8
+            ? 'a.txt'
+            : 'notes.txt',
+        'data': base64Encode(bytes),
+        'size': bytes.length,
+      };
+    }
+    if (endpoint == 'chat/queue' && rejectSave && body['operation'] == 'save') {
+      throw const CompanionApiException(
+        'Queue changed. Check the current messages and try again.',
+      );
+    }
     if (endpoint == 'project/history') {
       return {
         'forge': 'GitLab',
@@ -303,6 +328,18 @@ class _Desktop extends AppController {
             {'title': 'src/ui.rs', 'status': 'M'},
         ],
       };
+    }
+    if (endpoint == 'chat/queue' && body['operation'] == 'list') {
+      return {
+        'total': chat['queued'],
+        'rows': [
+          for (int i = body['index']; i < chat['queued']; i++)
+            {'index': i, 'key': 'row-$i', 'text': 'Pending $i', 'steer': true},
+        ],
+      };
+    }
+    if (endpoint == 'chat/queue' && body['operation'] == 'read') {
+      return {'text': 'queued prompt'};
     }
     if (endpoint == 'draft') {
       return {
@@ -354,6 +391,507 @@ Future<_Desktop> _launch(
 }
 
 void main() {
+  testWidgets(
+    'incoming files use a message handle and local links open the published output',
+    (tester) async {
+      final ctrl = await _launch(tester);
+      ctrl.transcript([
+        {
+          'id': 8,
+          'role': 'user',
+          'text': 'input',
+          'files': ['a.txt', 'local.txt'],
+          'uploads': {'0': 'file-handle'},
+        },
+        {
+          'id': 9,
+          'role': 'assistant',
+          'text': '[Read the results](notes.txt)',
+          'outputs': [
+            {'url': 'notes.txt', 'name': 'notes.txt'},
+          ],
+        },
+      ]);
+      await settle(tester);
+      expect(ctrl.requests, isEmpty);
+      await tester.tap(find.text('local.txt'));
+      await tester.pump();
+      expect(ctrl.requests, isEmpty);
+      await tester.tap(find.text('a.txt'));
+      await settle(tester);
+      expect(ctrl.requests.last.$2['id'], 'file-handle');
+      expect(ctrl.requests.last.$2['message'], 8);
+      expect(find.text('Output · 你好 · العربية'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close'));
+      await settle(tester);
+      final link = find.text('Read the results', findRichText: true);
+      await tester.tap(link.first);
+      await settle(tester);
+      expect(ctrl.requests.last.$2['message'], 9);
+      expect(ctrl.requests.last.$2['index'], 0);
+      expect(ctrl.requests.last.$2.containsKey('url'), isFalse);
+      expect(find.byTooltip('Save file'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('image previews reuse thumbnails, originals load only on tap', (
+    tester,
+  ) async {
+    final ctrl = await _launch(tester);
+    for (final input in [true, false]) {
+      ctrl.transcript([
+        if (input)
+          {
+            'id': 31,
+            'role': 'user',
+            'files': ['photo.png'],
+            'images': {'0': 'image-handle'},
+          }
+        else
+          {
+            'id': 32,
+            'role': 'assistant',
+            'text': 'Photo',
+            'outputs': [
+              {'url': 'photo.png', 'name': 'photo.png'},
+            ],
+          },
+      ]);
+      await settle(tester);
+      ctrl.notifyForTest();
+      await settle(tester);
+      expect(ctrl.requests.single.$2['thumbnail'], isTrue);
+      expect(ctrl.requests.single.$2['id'], input ? 'image-handle' : null);
+      await tester.tap(find.text('photo.png'));
+      await settle(tester);
+      expect(ctrl.requests, hasLength(2));
+      expect(ctrl.requests.last.$2['thumbnail'], isFalse);
+      expect(ctrl.requests.last.$2['message'], input ? 31 : 32);
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      expect(find.byTooltip('Save file'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close'));
+      await settle(tester);
+      ctrl.requests.clear();
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets(
+    'a rejected queue edit retains changes and cannot remove the next row',
+    (tester) async {
+      final ctrl = await _launch(tester);
+      ctrl.chat['queue_rows'] = [
+        {
+          'index': 0,
+          'key': 'original',
+          'text': 'queued',
+          'edit': true,
+          'remove': true,
+          'files': [],
+        },
+      ];
+      ctrl.transcript([]);
+      await settle(tester);
+      await tester.tap(find.byTooltip('1 queued'));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Edit queued prompt'));
+      await settle(tester);
+      await tester.enterText(find.byType(TextField).last, 'unsaved update');
+      ctrl.rejectSave = true;
+      await tester.tap(find.text('Save'));
+      await settle(tester);
+      expect(find.textContaining('Queue changed.'), findsOneWidget);
+      expect(find.text('unsaved update'), findsOneWidget);
+      expect(ctrl.requests.map((r) => r.$2['operation']), ['read', 'save']);
+      await tester.tap(find.byTooltip('Cancel edit'));
+      await settle(tester);
+      expect(find.text('queued'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'steer in flight retains target through auto-save and an interrupted upload',
+    () async {
+      final first = Completer<Json>();
+      final calls = <Json>[];
+      final d = ChatDraft(22, (endpoint, body) async {
+        calls.add(body);
+        if (endpoint == 'upload') {
+          throw const CompanionApiException('Disconnected');
+        }
+        if (body['operation'] == 'edit') return first.future;
+        return {'draft': revision(3, '')};
+      })..receive(revision(1, ''));
+      addTearDown(d.dispose);
+      d.editor.text = 'one';
+      final save = d.write('edit');
+      d.editor.value = const TextEditingValue(
+        text: 'guide',
+        composing: TextRange(start: 0, end: 5),
+      );
+      await d.write('steer', turn: 'turn-1');
+      first.complete({'draft': revision(2, 'one')});
+      await save;
+      await Future<void>.delayed(Duration.zero);
+      expect(calls.last['operation'], 'steer');
+      expect(calls.last['turn'], 'turn-1');
+      expect(calls.last['version'], 2);
+      expect(calls.last['text'], 'guide');
+      d.attach([(name: 'pic.png', bytes: Uint8List(16))]);
+      await d.write('steer', turn: 'turn-2');
+      expect(calls, hasLength(3));
+      expect(d.error, contains('Disconnected'));
+      expect(d.files, hasLength(1));
+      expect(d.canSubmit, isTrue);
+      expect(d.sending, isFalse);
+    },
+  );
+
+  testWidgets(
+    'queue row steer is bound to its turn and leaves the composer alone',
+    (tester) async {
+      final ctrl = await _launch(tester);
+      ctrl.running = true;
+      ctrl.chat.addAll({
+        'steer': true,
+        'steer_turn': 'active-turn',
+        'queue_rows': [
+          {
+            'index': 0,
+            'key': 'original',
+            'text': 'First queued prompt',
+            'steer': true,
+            'edit': true,
+            'remove': true,
+          },
+        ],
+      });
+      ctrl.transcript([]);
+      await settle(tester);
+      await tester.enterText(find.byType(TextField), 'independent');
+      await settle(tester);
+      await tester.tap(find.byTooltip('1 queued'));
+      await settle(tester);
+      await tester.tap(find.text('Steer').last);
+      await settle(tester);
+      expect(ctrl.requests.last.$1, 'chat/queue');
+      expect(ctrl.requests.last.$2, {
+        'pane': 81,
+        'thread': 'thread-A',
+        'operation': 'steer',
+        'turn': 'active-turn',
+        'index': 0,
+        'key': 'original',
+      });
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'independent',
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'manual steer on page two points at the original queue position',
+    (tester) async {
+      final ctrl = await _launch(tester);
+      ctrl.running = true;
+      ctrl.chat.addAll({
+        'steer': true,
+        'steer_turn': 'turn-2',
+        'queued': 12,
+        'queue_rows': [
+          for (int i = 0; i < 10; i++)
+            {'index': i, 'key': 'row-$i', 'text': 'Pending $i'},
+        ],
+      });
+      ctrl.transcript([]);
+      await settle(tester);
+      await tester.tap(find.byTooltip('12 queued'));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Next messages'));
+      await settle(tester);
+      expect(ctrl.requests.last.$2['index'], 10);
+      expect(find.text('11–12 / 12'), findsOneWidget);
+      final lastRow = find.ancestor(
+        of: find.text('Pending 11'),
+        matching: find.byKey(const ValueKey<dynamic>('row-11')),
+      );
+      await tester.tap(
+        find.descendant(of: lastRow, matching: find.text('Steer')),
+      );
+      await settle(tester);
+      expect(ctrl.requests.last.$2, {
+        'pane': 81,
+        'thread': 'thread-A',
+        'operation': 'steer',
+        'index': 11,
+        'key': 'row-11',
+        'turn': 'turn-2',
+      });
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'queue attachment edits keep the original position and exclude removed files',
+    (tester) async {
+      final ctrl = await _launch(tester);
+      ctrl.chat['queue_rows'] = [
+        {
+          'index': 0,
+          'key': 'q1',
+          'text': 'First queued prompt',
+          'edit': true,
+          'remove': true,
+          'files': [
+            {'name': 'a.md'},
+            {'name': 'b.txt'},
+          ],
+        },
+      ];
+      ctrl.transcript([]);
+      await settle(tester);
+      await tester.tap(find.byTooltip('1 queued'));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Edit queued prompt'));
+      await settle(tester);
+      expect(ctrl.requests.last.$2['operation'], 'read');
+      await tester.tap(find.byTooltip('Remove attachment').first);
+      await tester.enterText(find.byType(TextField).last, 'revised prompt');
+      await tester.tap(find.text('Save'));
+      await settle(tester);
+      expect(ctrl.requests.last.$1, 'chat/queue');
+      expect(ctrl.requests.last.$2, {
+        'pane': 81,
+        'thread': 'thread-A',
+        'operation': 'save',
+        'index': 0,
+        'key': 'q1',
+        'files': [],
+        'keep': [1],
+        'text': 'revised prompt',
+      });
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'paused queue can resume, pending items cannot be steered twice',
+    (tester) async {
+      final ctrl = await _launch(tester);
+      ctrl.chat.addAll({
+        'queue_paused': true,
+        'queue_rows': [
+          {
+            'index': 0,
+            'key': 'q1',
+            'text': 'first',
+            'edit': false,
+            'remove': false,
+            'pending': true,
+          },
+        ],
+      });
+      ctrl.transcript([]);
+      await settle(tester);
+      await tester.tap(find.byTooltip('1 paused'));
+      await settle(tester);
+      expect(find.text('Waiting for confirmation…'), findsOneWidget);
+      expect(find.byTooltip('Edit queued prompt'), findsNothing);
+      expect(find.byTooltip('Remove from queue'), findsNothing);
+      expect(find.text('Resume queue'), findsNothing);
+      expect(find.text('Steer'), findsNothing);
+      ctrl.chat['resume_queue'] = 'head1';
+      ctrl.chat['queue_rows'][0]['pending'] = false;
+      ctrl.transcript([]);
+      await settle(tester);
+      await tester.tap(find.text('Resume queue'));
+      await settle(tester);
+      expect(ctrl.requests.last.$2, {
+        'pane': 81,
+        'thread': 'thread-A',
+        'operation': 'resume',
+        'key': 'head1',
+      });
+    },
+  );
+
+  testWidgets(
+    'composer handles empty, unsupported steer and large text on narrow devices',
+    (tester) async {
+      final ctrl = await _launch(tester);
+      ctrl.running = true;
+      ctrl.chat['ready'] = false;
+      ctrl.transcript([]);
+      tester.view.physicalSize = const Size(320, 640);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await settle(tester);
+      expect(find.byTooltip('Steer current turn'), findsNothing);
+      await tester.enterText(find.byType(TextField), '  \n');
+      await tester.pump();
+      final d = tester
+          .widget<NativeWorkspace>(find.byType(NativeWorkspace))
+          .draft!;
+      expect(d.canSubmit, isFalse);
+      ctrl.chat['steer'] = true;
+      ctrl.transcript([]);
+      await settle(tester);
+      expect(
+        find.byTooltip('Steer current turn').hitTestable(),
+        findsOneWidget,
+      );
+      d.attach([
+        (
+          name: 'notes.txt',
+          bytes: Uint8List.fromList(utf8.encode('Привет 世界')),
+        ),
+      ]);
+      await tester.pump();
+      expect(d.canSubmit, isTrue);
+      expect(find.byTooltip('Steer current turn'), findsNothing);
+      ctrl.chat.addAll({'steer_files': true, 'steer_images': false});
+      ctrl.transcript([]);
+      await settle(tester);
+      expect(
+        find.byTooltip('Steer current turn').hitTestable(),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('notes.txt'));
+      await settle(tester);
+      expect(find.text('Привет 世界'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'older pages prefetch once on approach and preserve the visible message',
+    (tester) async {
+      final ctrl = await _launch(tester);
+      ctrl.chat['items'] = [
+        for (int i = 2; i <= 42; i++)
+          {'id': i, 'role': 'user', 'text': 'Message $i'},
+      ];
+      ctrl.chat['older'] = true;
+      ctrl.notifyForTest();
+      await settle(tester);
+      final list = find.descendant(
+        of: find.byType(NativeWorkspace),
+        matching: find.byType(ListView),
+      );
+      final scroll = tester.widget<ListView>(list).controller!;
+      expect(ctrl.requests, isEmpty);
+      scroll.jumpTo(scroll.position.maxScrollExtent - 200);
+      await settle(tester);
+      final before = scroll.offset;
+      await tester.drag(list, const Offset(0, 55));
+      await settle(tester);
+      expect(ctrl.requests.where((r) => r.$1 == 'chat/history'), hasLength(1));
+      expect(ctrl.requests.last.$2['message'], 2);
+      expect(scroll.offset, greaterThan(before));
+      expect(find.text('Older duplicate'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('11 accounts are searchable without pushing preferences down', (
+    tester,
+  ) async {
+    final ctrl = await _launch(tester);
+    ctrl.testProfiles = List.generate(
+      11,
+      (i) => CompanionProfile.fromJson({
+        'id': 'profile-${i + 1}',
+        'provider': i == 10 ? 'Claude Code' : 'Codex',
+        'signed_in': true,
+      }),
+    );
+    ctrl.notifyForTest();
+    await tester.tap(find.text('Settings'));
+    await settle(tester);
+    final top = tester.getTopLeft(find.text('Light'));
+    await tester.tap(find.text('Accounts'));
+    await settle(tester);
+    expect(find.text('11 / 11'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'claude');
+    await tester.pump();
+    expect(find.text('profile-11'), findsOneWidget);
+    expect(find.text('#11'), findsOneWidget);
+    expect(find.text('1 / 11'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close accounts'));
+    await settle(tester);
+    expect(tester.getTopLeft(find.text('Light')), top);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final action in [
+    'Send prompt',
+    'Queue follow-up',
+    'Steer current turn',
+  ]) {
+    testWidgets('$action commits the Android composing range exactly once', (
+      tester,
+    ) async {
+      final ctrl = await _launch(tester);
+      ctrl.running = action != 'Send prompt';
+      ctrl.chat
+        ..['steer'] = ctrl.running
+        ..['ready'] = !ctrl.running
+        ..['queue'] = []
+        ..['queued'] = 0;
+      ctrl.transcript([]);
+      await settle(tester);
+      final field = find.byType(TextField);
+      await tester.showKeyboard(field);
+      const text = 'cek ini 你好';
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: text,
+          composing: TextRange(start: 8, end: text.length),
+          selection: TextSelection.collapsed(offset: text.length),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(ctrl.requests, isEmpty, reason: 'No partial IME edits on desktop');
+      final button = find.byTooltip(action).hitTestable();
+      expect(button, findsOneWidget);
+      await tester.tap(button);
+      await tester.tap(button);
+      await settle(tester);
+      expect(ctrl.requests, hasLength(1));
+      expect(ctrl.requests.single.$2, {
+        'pane': 81,
+        'version': 1,
+        'operation': action == 'Steer current turn' ? 'steer' : 'send',
+        'text': text,
+        'files': <String>[],
+      });
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    });
+  }
+
+  test(
+    'tapping send while composing cannot overwrite a desktop edit',
+    () async {
+      final d = ChatDraft(7, (_, _) async => fail('unexpected write'))
+        ..receive(revision(1, ''));
+      addTearDown(d.dispose);
+      d.editor.value = const TextEditingValue(
+        text: 'local',
+        composing: TextRange(start: 0, end: 5),
+      );
+      d.changed();
+      d.receive(revision(2, 'desktop'));
+      await d.write('send');
+      expect(d.conflict?['text'], 'desktop');
+      expect(d.editor.text, 'local');
+      expect(d.canSubmit, isFalse);
+    },
+  );
+
   for (final remoteEdit in [false, true]) {
     test(
       'IME confirmation without a text change, remote edit $remoteEdit',
@@ -368,7 +906,7 @@ void main() {
         );
         d.changed();
         if (remoteEdit) d.receive(revision(2, '来自桌面'));
-        expect(d.canSubmit, isFalse);
+        expect(d.canSubmit, isTrue);
         expect(d.conflict, isNull);
         var notified = false;
         d.addListener(() => notified = true);

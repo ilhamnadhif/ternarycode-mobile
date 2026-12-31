@@ -62,6 +62,7 @@ Future<ChatFile> downloadFile(
   int message,
   int index, {
   String? handle,
+  String? queueKey,
   bool thumbnail = false,
 }) async {
   final data = BytesBuilder(copy: false);
@@ -81,6 +82,7 @@ Future<ChatFile> downloadFile(
       'message': message,
       'index': index,
       'id': ?handle,
+      'queue_key': ?queueKey,
       'offset': data.length,
       'thumbnail': thumbnail,
       'checksum': ?checksum,
@@ -127,7 +129,7 @@ class ChatDraft extends ChangeNotifier {
   String? error;
   Json? conflict, _pending;
   Timer? _timer;
-  String? _next;
+  (String, String?)? _next;
   bool get dirty => editor.text != _base;
   bool get composing =>
       editor.value.composing.isValid && !editor.value.composing.isCollapsed;
@@ -137,7 +139,7 @@ class ChatDraft extends ChangeNotifier {
       !sending &&
       conflict == null &&
       localFiles == 0 &&
-      !composing &&
+      !_closed &&
       (editor.text.trim().isNotEmpty || files.isNotEmpty);
   bool get busy => _writing;
 
@@ -152,7 +154,9 @@ class ChatDraft extends ChangeNotifier {
     _previousText = editor.text;
     if (rangeOnly) {
       scheduleMicrotask(() {
-        if (!_closed && composing == active) changed();
+        if (!_closed && composing == active && !sending && error == null) {
+          changed();
+        }
       });
     }
   }
@@ -202,12 +206,18 @@ class ChatDraft extends ChangeNotifier {
 
   void changed() {
     _timer?.cancel();
+    if (!sending) error = null;
     if (!composing && !_writing && available && _pending != null) {
       final pending = _pending;
       _pending = null;
       receive(pending);
     }
-    if (dirty && available && !composing && conflict == null && !sending) {
+    if (dirty &&
+        available &&
+        !composing &&
+        conflict == null &&
+        !sending &&
+        error == null) {
       _timer = Timer(const Duration(milliseconds: 450), () => write('edit'));
     }
     if (!_closed) notifyListeners();
@@ -227,40 +237,27 @@ class ChatDraft extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<List<String>> _upload() async {
-    final ids = <String>[];
-    final total = files.fold<int>(0, (n, f) => n + f.bytes.length);
-    int sent = 0;
-    for (final f in files) {
-      String id = '';
-      for (int start = 0; start < f.bytes.length;) {
-        if (_closed || !available) {
-          throw const CompanionApiException('Transfer cancelled.');
-        }
-        final end = (start + 40960).clamp(0, f.bytes.length);
-        final response = await request('upload', {
-          'pane': pane,
-          'id': id,
-          'name': f.name,
-          'offset': start,
-          'text': base64Encode(Uint8List.sublistView(f.bytes, start, end)),
-        });
-        final next = response['id'] as String?;
-        if (next == null || next.isEmpty || (id.isNotEmpty && next != id)) {
-          throw const CompanionApiException('Upload interrupted.');
-        }
-        id = next;
-        sent += end - start;
-        start = end;
-        progress = sent / total;
-        if (!_closed) notifyListeners();
+  // IMEs leave the last word composing until a space is typed. Only an
+  // explicit action commits it. Auto-save still waits for IME confirmation.
+  void commitInput() {
+    if (!composing || _closed) return;
+    editor.clearComposing();
+    if (!_writing && _pending != null) {
+      final pending = _pending!;
+      _pending = null;
+      if (pending['version'] > version && pending['text'] != editor.text) {
+        conflict = pending;
+      } else {
+        receive(pending);
       }
-      ids.add(id);
+      notifyListeners();
     }
-    return ids;
   }
 
-  Future<void> write(String operation, {String? queued}) async {
+  Future<void> write(String operation, {String? queued, String? turn}) async {
+    if ((operation == 'send' || operation == 'steer') && canSubmit) {
+      commitInput();
+    }
     if (_closed ||
         !available ||
         composing ||
@@ -279,7 +276,7 @@ class ChatDraft extends ChangeNotifier {
     _timer?.cancel();
     if (_writing) {
       if (!editing) {
-        _next = operation;
+        _next = (operation, turn);
         sending = true;
         notifyListeners();
       }
@@ -291,12 +288,24 @@ class ChatDraft extends ChangeNotifier {
     error = null;
     notifyListeners();
     try {
-      final ids = editing ? <String>[] : await _upload();
+      final ids = editing
+          ? <String>[]
+          : await uploadChatFiles(
+              request,
+              pane,
+              files,
+              cancelled: () => _closed || !available,
+              progress: (value) {
+                progress = value;
+                notifyListeners();
+              },
+            );
       if (_closed || !available) return;
       final result = await request('draft', {
         'pane': pane,
         'version': version,
         'operation': operation,
+        'turn': ?turn,
         'text': queued ?? text,
         'files': ids,
       });
@@ -332,7 +341,7 @@ class ChatDraft extends ChangeNotifier {
           receive(incoming);
         }
         if (next != null && error == null && conflict == null && canSubmit) {
-          unawaited(write(next));
+          unawaited(write(next.$1, turn: next.$2));
         } else if (dirty &&
             error == null &&
             conflict == null &&
@@ -352,4 +361,42 @@ class ChatDraft extends ChangeNotifier {
     editor.dispose();
     super.dispose();
   }
+}
+
+Future<List<String>> uploadChatFiles(
+  ChatRequest request,
+  int pane,
+  List<ChatFile> files, {
+  required bool Function() cancelled,
+  required ValueChanged<double> progress,
+}) async {
+  final ids = <String>[];
+  final total = files.fold<int>(0, (n, f) => n + f.bytes.length);
+  int sent = 0;
+  for (final f in files) {
+    String id = '';
+    for (int start = 0; start < f.bytes.length;) {
+      if (cancelled()) {
+        throw const CompanionApiException('Transfer cancelled.');
+      }
+      final end = (start + 40960).clamp(0, f.bytes.length);
+      final response = await request('upload', {
+        'pane': pane,
+        'id': id,
+        'name': f.name,
+        'offset': start,
+        'text': base64Encode(Uint8List.sublistView(f.bytes, start, end)),
+      });
+      final next = response['id'] as String?;
+      if (next == null || next.isEmpty || (id.isNotEmpty && next != id)) {
+        throw const CompanionApiException('Upload interrupted.');
+      }
+      id = next;
+      sent += end - start;
+      start = end;
+      if (!cancelled()) progress(sent / total);
+    }
+    ids.add(id);
+  }
+  return ids;
 }

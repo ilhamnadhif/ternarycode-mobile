@@ -246,14 +246,16 @@ void main() {
     await tester.tap(find.text('Settings'));
     await pumpRoute(tester);
     expect(find.text('FAILOVER ORDER'), findsNothing);
+    await tester.scrollUntilVisible(find.text('Background keep-alive'), 120);
     expect(find.text('Background keep-alive'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Accounts').hitTestable(), -120);
     await tester.tap(find.text('Accounts'));
-    await tester.pump();
+    await pumpRoute(tester);
     expect(find.text('FAILOVER ORDER'), findsOneWidget);
     expect(find.text('claude1'), findsOneWidget);
     expect(find.text('claude2'), findsOneWidget);
 
-    await tester.tap(find.text('Accounts'));
+    await tester.tap(find.byTooltip('Close accounts'));
     await pumpRoute(tester);
     expect(find.text('FAILOVER ORDER'), findsNothing);
 
